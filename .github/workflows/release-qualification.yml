@@ -40,7 +40,7 @@ jobs:
           key: public-downloads-v1-${{ runner.os }}-unit-${{ hashFiles('ci/*.lock', 'ci/probe-sources.json', 'ci/host-profile.json', 'ci/dwg-backend.json', 'ci/pycanha-reference-runtime.json', 'ci/publication-policy.json', 'tools/cache_downloads.py') }}
       - name: Install verified tooling
         run: |
-          python tools/cache_downloads.py prepare --lock ci/requirements.lock
+          python tools/cache_downloads.py prepare --lock ci/requirements.lock --lock ci/mcp-requirements.lock
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install --no-index --find-links .local/public-download-cache/wheels --require-hashes --only-binary=:all: -r ci/requirements.lock
       - name: Reproduce and clear candidate assets
