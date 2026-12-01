@@ -13,6 +13,7 @@ import Part
 
 folder=Path(os.environ['FCST_HOST_OUTPUT'])
 if 'FCST_HOST_RELEASE_RUNTIME' in os.environ:
+    sys.dont_write_bytecode=True
     sys.path.insert(0,os.environ['FCST_HOST_RELEASE_RUNTIME'])
 sys.path.insert(0,os.environ['FCST_HOST_ADDON'])
 
