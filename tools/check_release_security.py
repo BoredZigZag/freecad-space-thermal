@@ -10,7 +10,7 @@ import subprocess
 import traceback
 
 from profile_support import ROOT, revision
-from release_candidate import digest, release_build, write
+from release_candidate import digest, failure_code, release_build, write
 
 
 def check(folder):
@@ -38,6 +38,8 @@ def check(folder):
         result = subprocess.run([str(worker), "--thermal-prepare"], input=raw, cwd=worker.parent,
                                 capture_output=True, timeout=20, env=env)
         (folder / f"case-{index}.log").write_bytes(result.stderr)
+        if result.returncode == 0xC0000142:
+            raise ValueError("release_sanitizer_initialization")
         if (result.returncode != (1 if index else 0) or result.stderr
                 or json.loads(result.stdout)["status"] != ("failed" if index else "passed")):
             raise ValueError("release_sanitizer_corpus")
@@ -54,8 +56,8 @@ if __name__ == "__main__":
     args.report.unlink(missing_ok=True)
     try:
         write(args.report, check(args.logs.resolve()))
-    except Exception:
+    except Exception as error:
         args.logs.mkdir(parents=True, exist_ok=True)
         (args.logs / "sanitizer-error.log").write_text(traceback.format_exc(), encoding="utf-8")
-        print("WP-19 sanitizer check failed. Diagnostics retained locally.")
+        print("WP-19 sanitizer check failed (" + failure_code(error) + "). Diagnostics retained locally.")
         raise SystemExit(1)

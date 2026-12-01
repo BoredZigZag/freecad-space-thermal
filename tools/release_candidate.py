@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import tomllib
 import traceback
 
-from profile_support import ROOT, cmake_tools, revision, run
+from profile_support import ROOT, ProbeFailure, cmake_tools, revision, run
 
 sys.path.insert(0, str(ROOT / "python"))
 from fcst_tools.release import (ASSETS, INSTALL, NATIVE, asset_manifest, clear_assets, digest,
@@ -30,6 +30,16 @@ def load(path):
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(encoded(value))
+
+
+def failure_code(error):
+    if isinstance(error, ValueError) and re.fullmatch(r"release_[a-z_]+", str(error)):
+        return str(error)
+    if isinstance(error, ProbeFailure) and error.stage in {"configure", "build", "install"}:
+        codes = sorted({code for line in error.diagnostics for code in
+                        re.findall(r"\b(?:C|LNK|MSB)[0-9]{4}\b", line)})[:8]
+        return "release_" + error.stage + (" " + " ".join(codes) if codes else "")
+    return "release_unexpected_error"
 
 
 def release_build(candidate, folder, *, sanitize=False):
@@ -66,7 +76,9 @@ def assemble(destination, logs, *, worker=None):
     if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT):
         raise ValueError("release_requires_clean_candidate")
     logs.mkdir(parents=True, exist_ok=True)
+    print("Building the release worker.", flush=True)
     worker = worker or release_build(candidate, logs / "first")
+    print("Rebuilding the worker in a separate directory.", flush=True)
     independent = release_build(candidate, logs / "second")
     info = call(worker, "--build-info")
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
@@ -75,6 +87,7 @@ def assemble(destination, logs, *, worker=None):
     if revision() != candidate or subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         raise ValueError("release_candidate_changed")
 
+    print("Assembling and inspecting the release archives.", flush=True)
     source = subprocess.check_output(["git", "archive", "--format=zip", candidate], cwd=ROOT)
     source_files = files_in_zip(source)
     native = {NATIVE: worker.read_bytes(), "LICENSE": source_files["LICENSE"],
@@ -234,10 +247,10 @@ def main():
             if scanner.findings:
                 raise ValueError("release_report_clearance")
             write(args.report, report)
-    except Exception:
+    except Exception as error:
         args.logs.mkdir(parents=True, exist_ok=True)
         (args.logs / "release-error.log").write_text(traceback.format_exc(), encoding="utf-8")
-        print("WP-19 release candidate check failed. Diagnostics retained locally.")
+        print("WP-19 release candidate check failed (" + failure_code(error) + "). Diagnostics retained locally.")
         return 1
     print("WP-19 release candidate check passed.")
     return 0
