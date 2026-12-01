@@ -12,6 +12,9 @@ import FreeCADGui as Gui
 import Part
 
 folder=Path(os.environ['FCST_HOST_OUTPUT'])
+if 'FCST_HOST_RELEASE_RUNTIME' in os.environ:
+    sys.dont_write_bytecode=True
+    sys.path.insert(0,os.environ['FCST_HOST_RELEASE_RUNTIME'])
 sys.path.insert(0,os.environ['FCST_HOST_ADDON'])
 
 
@@ -116,7 +119,12 @@ def main():
     assert reopened.result is not None and reopened.result['samples']==result['samples']
     reopened.close(); App.closeDocument(reopened.doc.Name)
     App.setActiveDocument(session.doc.Name)
-    job=NativeJob(session,panel.worker); session.job=job; job.start(); job.cancel()
+    job=NativeJob(session,panel.worker); session.job=job
+    job.changed.connect(panel.job_changed); panel.job_changed(job.state); job.start()
+    cancellation_started=time.perf_counter()
+    QtTest.QTest.mouseClick(panel.cancel,QtCore.Qt.LeftButton)
+    cancellation_acknowledgement=time.perf_counter()-cancellation_started
+    assert job.state=='cancelled'
     wait(lambda:job.process.state()==QtCore.QProcess.NotRunning)
     assert job.state=='cancelled'
     passed('HOST-CANCEL')
@@ -362,7 +370,8 @@ def main():
     p0=check_p0(folder,wait,rejects,os.environ['FCST_HOST_WORKER'])
     passed('WP15-HOST-RADIATION')
     (folder/'host.json').write_text(json.dumps(dict(host_version=['1','1','4'],python_abi='cp311',
-        cases=cases,p0=p0,spatial_solver_qualified=False,scope='Host workflows, FEM field display and P0 radiation integration'),indent=2)+'\n')
+        cases=cases,p0=p0,spatial_solver_qualified=False,cancellation_acknowledgement_seconds=cancellation_acknowledgement,
+        scope='Host workflows, FEM field display and P0 radiation integration'),indent=2)+'\n')
 
 
 def run():

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "release": "v1",
+  "offline_profiles": ["windows-x86_64-native", "freecad-1.1.4-cp311-windows-x86_64"],
+  "source_version_major": 1,
+  "reference_hardware": "ci/numerical-reference.json",
+  "limits": {
+    "inspection_seconds": 5,
+    "ui_acknowledgement_seconds": 1,
+    "sparse_solve_seconds": 60,
+    "sparse_peak_worker_commit_bytes": 17179869184
+  },
+  "approved_performance_dispositions": {},
+  "q2_required_cases": []
+}

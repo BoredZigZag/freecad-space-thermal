@@ -1,0 +1,66 @@
+name: Windows release candidate
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    paths:
+      - '.github/workflows/release-qualification.yml'
+      - 'ci/release-qualification.json'
+      - 'tools/*release*.py'
+      - 'tools/check_host.py'
+      - 'tools/host_acceptance_payload.py'
+      - 'python/fcst_tools/release.py'
+      - 'engine/worker/**'
+      - 'engine/tests/release_subject.cpp'
+      - 'CMakeLists.txt'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/heads/release/')
+    name: Exact portable asset and parser checks
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11.9'
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        id: downloads
+        with:
+          path: .local/public-download-cache
+          key: public-downloads-v1-${{ runner.os }}-unit-${{ hashFiles('ci/*.lock', 'ci/probe-sources.json', 'ci/host-profile.json', 'ci/dwg-backend.json', 'ci/pycanha-reference-runtime.json', 'ci/publication-policy.json', 'tools/cache_downloads.py') }}
+      - name: Install verified tooling
+        run: |
+          python tools/cache_downloads.py prepare --lock ci/requirements.lock --lock ci/mcp-requirements.lock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --no-index --find-links .local/public-download-cache/wheels --require-hashes --only-binary=:all: -r ci/requirements.lock
+      - name: Reproduce and clear candidate assets
+        run: python tools/release_candidate.py build --assets .local/wp19/assets --logs .local/wp19/build
+      - name: Exercise installed candidate independently of the host
+        run: python tools/release_candidate.py smoke --assets .local/wp19/assets --logs .local/wp19/smoke --report .local/wp19/smoke.json
+      - name: Verify the native parser with MSVC AddressSanitizer
+        run: python tools/check_release_security.py --logs .local/wp19/security --report .local/wp19/security.json
+      - name: Clear exact bounded receipts
+        id: clear
+        run: python tools/publication_preflight.py --file .local/wp19/assets/release-manifest.json --file .local/wp19/assets/asset-clearance.json --file .local/wp19/smoke.json --file .local/wp19/security.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && steps.clear.outcome == 'success'
+        with:
+          name: wp19-candidate
+          path: |
+            .local/wp19/assets/release-manifest.json
+            .local/wp19/assets/asset-clearance.json
+            .local/wp19/smoke.json
+            .local/wp19/security.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

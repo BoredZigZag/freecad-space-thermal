@@ -36,18 +36,21 @@ def assess(report, candidate, inputs, policy):
         raise ValueError('host_acceptance_incomplete_or_stale')
 
 
-def check(worker, report):
+def check(worker, report, *, installed_addon=None, installed_host=None, runtime=None, workspace=None,
+          worker_candidate=None):
     report.unlink(missing_ok=True)
     frozen_inputs=input_hashes()
     candidate=revision()
     import host_smoke
-    _, _, _, command = host_smoke.provision()
+    if installed_host is None:
+        _, _, _, command = host_smoke.provision()
+        installed_host = command.with_name('FreeCAD.exe')
     policy=json.loads((ROOT/'ci/host-acceptance.json').read_bytes())
     profile=json.loads((ROOT/'ci/host-profile.json').read_bytes())
-    folder=ROOT/'.local/wp13'/uuid.uuid4().hex; folder.mkdir(parents=True)
+    folder=(workspace or ROOT/'.local/wp13')/uuid.uuid4().hex; folder.mkdir(parents=True)
     (folder/'tmp').mkdir()
-    addon=install(folder/'Mod',radiation=True)
-    host=command.with_name('FreeCAD.exe')
+    addon=installed_addon if installed_addon is not None else install(folder/'Mod',radiation=True)
+    host=installed_host
     from fcst_app.persistence import save_package
     from p0_fixture import scaffold
     save_package(scaffold(), folder/'p0-scaffold.fcst')
@@ -65,7 +68,7 @@ def check(worker, report):
     worker=Path(worker).resolve()
     worker_hash=sha256(worker.read_bytes()).hexdigest()
     identity=subprocess.run([str(worker),'--build-info'],capture_output=True,timeout=30)
-    if identity.returncode or json.loads(identity.stdout)['source_revision']!=candidate:
+    if identity.returncode or json.loads(identity.stdout)['source_revision']!=(worker_candidate or candidate):
         raise ValueError('host_worker_candidate_mismatch')
     macro=folder/'acceptance.FCMacro'
     macro.write_text('import os\nfrom pathlib import Path\nexec(compile(Path(os.environ["FCST_HOST_PAYLOAD"]).read_text(encoding="utf-8"), "host_acceptance_payload.py", "exec"))\n')
@@ -74,6 +77,12 @@ def check(worker, report):
         FCST_HOST_WORKER=str(worker),QT_QPA_PLATFORM='windows',QT_OPENGL='desktop',OMP_NUM_THREADS='1',
         TEMP=str(folder/'tmp'),TMP=str(folder/'tmp'))
     for key in ('PYTHONPATH','PYTHONHOME'): env.pop(key,None)
+    if runtime is not None:
+        env['FCST_HOST_RELEASE_RUNTIME']=str(runtime)
+        for key in ('USERPROFILE','FREECAD_USER_HOME','APPDATA','LOCALAPPDATA'):
+            env[key]=str(folder)
+        env['PATH']=str(host.parent)
+        env['PYTHONDONTWRITEBYTECODE']='1'
     try:
         run([str(host),str(macro),'--user-cfg',str(folder/'user.cfg'),'--system-cfg',str(folder/'system.cfg')],
             folder,folder/'host.log',env=env,timeout=policy['criteria']['deadline_seconds'])
