@@ -103,6 +103,26 @@ def validate():
     assert any('qualify --gate P0' in step.get('run','') for step in gate_steps), 'P0 aggregate absent'
     assert any('publication_preflight.py' in step.get('run','') and '--file .local/p0.json' in step['run'] for step in gate_steps), 'P0 aggregate lacks publication clearance'
     assert any('.local/p0.json' in step.get('with',{}).get('path','') for step in gate_steps if step.get('uses','').startswith('actions/upload-artifact@')), 'P0 aggregate report absent'
+    release = yaml.load((ROOT / ".github/workflows/release-qualification.yml").read_text(), Loader=yaml.BaseLoader)
+    candidate = release["jobs"]["candidate"]
+    assert candidate["if"] == "github.event_name != 'push' || startsWith(github.ref, 'refs/heads/release/')"
+    assert "permissions" not in candidate and candidate.get("timeout-minutes") == "25"
+    release_steps = candidate["steps"]
+    assert all(step.get("with", {}).get("ref") == "${{ github.event.pull_request.head.sha || github.sha }}"
+               and step["with"].get("persist-credentials") == "false"
+               for step in release_steps if step.get("uses", "").startswith("actions/checkout@"))
+    assert any("release_candidate.py build" in step.get("run", "") for step in release_steps)
+    assert any("release_candidate.py smoke" in step.get("run", "") for step in release_steps)
+    assert any("check_release_security.py" in step.get("run", "") for step in release_steps)
+    uploads = [i for i, step in enumerate(release_steps) if step.get("uses", "").startswith("actions/upload-artifact@")]
+    assert len(uploads) == 1
+    upload = release_steps[uploads[0]]
+    clear = release_steps[uploads[0] - 1]
+    paths = [".local/wp19/assets/release-manifest.json", ".local/wp19/assets/asset-clearance.json",
+             ".local/wp19/smoke.json", ".local/wp19/security.json"]
+    assert (upload["if"] == "success() && steps.clear.outcome == 'success'" and clear["id"] == "clear"
+            and upload["with"]["path"].splitlines() == paths
+            and clear["run"] == "python tools/publication_preflight.py" + "".join(" --file " + path for path in paths))
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         for job in document["jobs"].values():

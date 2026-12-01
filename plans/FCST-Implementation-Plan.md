@@ -1244,6 +1244,16 @@ The WP-16 AppContainer evidence supplies isolated native solver acceptance.
 WP-19 still needs the installer, host and rollback evidence for the published
 Windows assets under TST-009 and TST-014.
 
+The WP-19 [release drivers](../docs/release.md) create deterministic portable
+archives and candidate receipts from clean source. The public workflow
+verifies the installed worker and publishes only scanned bounded receipts.
+TST-021 requires an independent byte-identical Release build, strict x64 PE
+metadata and embedded-string inspection, deterministic archive metadata,
+and exact clearance of the final candidate files, Git history and release
+prose. The disconnected Windows run, previously qualified assets, frozen
+performance disposition and candidate-bound WP-20 native evidence are
+required for the appropriate Q1 and v1 decisions.
+
 ### Step 20 — WP-20: implement required Q2 advanced owned physics and logic
 
 Use WP-01 findings and independent engineering references to plan and prototype this work. Production tasks can proceed after their interfaces are ready. Advanced native physics and logic qualify for v1 after native Q1. Source-language translation, corpus-based coverage, and exact vendor comparisons belong to v2.
