@@ -21,6 +21,10 @@ INSTALL = dict(zip(("engine", "workbench"), ASSETS[:2]))
 NATIVE = "bin/fcst-worker.exe"
 MAX_MEMBER = 16 * 1024**2
 MAX_ARCHIVE = 64 * 1024**2
+# The supported MSVC linkers place unwind and control-flow metadata in
+# dedicated sections or merge them into .rdata.
+PE_SECTIONS = {b".text", b".rdata", b".data", b".bss", b".pdata", b".xdata", b".reloc",
+               b".tls", b"_RDATA", b".00cfg", b".gfids", b".giats", b".gljmp", b".gehcont"}
 
 
 def encoded(value):
@@ -104,10 +108,10 @@ def inspect_worker(raw, scanner):
     for index in range(count):
         entry = table + 40 * index
         name, virtual_size, address, size, start = struct.unpack_from("<8sIIII", raw, entry)
-        if name.rstrip(b"\0") not in {b".text", b".rdata", b".data", b".pdata", b".reloc", b".tls", b"_RDATA"}:
+        if name.rstrip(b"\0") not in PE_SECTIONS:
             raise ValueError("release_pe_section")
         if size and (start < table + 40 * count or start + size > len(raw)):
-            raise ValueError("release_pe_section")
+            raise ValueError("release_pe_section_bounds")
         sections.append((address, min(size, virtual_size), start, start + size))
     regions = sorted((start, end) for _, _, start, end in sections if start != end)
     if not regions or regions[-1][1] != len(raw) or any(a[1] > b[0] for a, b in zip(regions, regions[1:])):
@@ -116,14 +120,15 @@ def inspect_worker(raw, scanner):
     if debug_address or debug_size:
         location = next((start + debug_address - address for address, size, start, _ in sections
                          if address <= debug_address and debug_address + debug_size <= address + size), None)
-        if location is None or debug_size not in {28, 56}:
+        if location is None or debug_size not in {28, 56, 84}:
             raise ValueError("release_pe_debug")
         kinds = set()
         for entry in range(location, location + debug_size, 28):
             _, _, _, _, kind, size, address, pointer = struct.unpack_from("<IIHHIIII", raw, entry)
-            if (kind in kinds or kind not in {13, 16}
+            if (kind in kinds or kind not in {13, 16, 20}
                     or kind == 16 and size not in {0, 36}
                     or kind == 13 and (not 4 <= size <= 16_384 or raw[pointer:pointer + 4] not in {b"LTCG", b"\0" * 4})
+                    or kind == 20 and (size != 4 or raw[pointer:pointer + 4] not in {b"\0" * 4, b"\x01\0\0\0"})
                     or size and not any(base <= address and pointer == start + address - base
                                         and pointer + size <= min(end, start + capacity)
                                         for base, capacity, start, end in sections)):

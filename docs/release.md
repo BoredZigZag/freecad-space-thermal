@@ -24,7 +24,11 @@ python tools/release_candidate.py smoke --assets .local/wp19/assets --logs .loca
 
 The build uses a clean candidate checkout and requires two byte-identical MSVC
 Release workers. The worker uses the static MSVC CRT and imports Windows system
-libraries. The smoke checks loaded module origins, kernel confinement, and
+libraries. The selected compiler version is recorded in the native archive.
+Distribution of Microsoft components follows the applicable Visual Studio
+terms. [Microsoft Visual C++ deployment and redistribution](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files).
+
+The smoke checks loaded module origins, kernel confinement, and
 independent steady and transient temperatures and energy balances on the
 installed worker. The GitHub release-candidate workflow runs these checks in
 parallel with Foundation on relevant pull requests and release branches.
