@@ -11,16 +11,16 @@ defines the evidence required for each release.
 
 ### Manual node counts · in development for v1
 
-Open **Thermal subdivision…** to preview a rod, plate or brick and set the
-number of thermal nodes on each local axis. A 4 × 3 plate has twelve nodes.
+Open **Thermal subdivision…** to preview Cartesian and curved primitives.
+Set counts and optional unequal spacing on each axis. A 4 × 3 plate has twelve nodes.
 Choose **Lumped** for one temperature per object. Automatic FEM still uses
 Gmsh mesh size. See [examples and current limits](docs/manual-subdivision.md).
 
 | Work package | Scope |
 |---|---|
 | [WP-16.1](https://github.com/BoredZigZag/freecad-space-thermal/issues/50) | [Complete](plans/evidence/WP-16.1.json) for lumping, rods, plates, bricks, preview and editable counts |
-| [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | Curved shapes, unequal spacing, numbering and contacts |
-| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | Irregular CAD regions and assemblies mixing manual and FEM objects |
+| [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | In progress for curved shapes, unequal spacing, numbering and contacts |
+| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | In progress for [CAD regions and mixed manual and FEM assemblies](docs/thermal-assemblies.md) |
 
 ### Existing native support
 

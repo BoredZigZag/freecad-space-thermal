@@ -20,7 +20,7 @@ from fcst_tools.gate import evaluate
 def input_hashes():
     paths=[p for folder in ('python/fcst_host','python/fcst_app','python/fcst_contracts','freecad/FCST') for p in (ROOT/folder).rglob('*') if p.suffix in ('.py','.json')]
     paths += [ROOT/p for p in ('tools/check_host.py','tools/host_acceptance_payload.py','tools/install_workbench.py','tools/profile_support.py','tools/host_smoke.py','tools/host_smoke_payload.py','ci/host-acceptance.json','ci/host-reuse.json','ci/fem-reuse.json','ci/host-profile.json','tests/test_host.py','engine/src/contracts.cpp','tests/fixtures/contracts/network.json','tests/fixtures/spatial/solid-surface-rotated.json')]
-    paths += [ROOT/'tools/cad_acceptance_payload.py',ROOT/'ci/cad-mesher.json',ROOT/'LICENSE',*(ROOT/'LICENSES').glob('*.txt')]
+    paths += [ROOT/'tools/cad_acceptance_payload.py',ROOT/'tests/assembly_fixture.py',ROOT/'ci/cad-mesher.json',ROOT/'LICENSE',*(ROOT/'LICENSES').glob('*.txt')]
     paths += [ROOT/name for name in ('tools/p0_fixture.py','tools/p0_host_payload.py',
                                      'python/fcst_tools/p0.py','ci/p0-acceptance.json',
                                      'tests/fixtures/radiation/p0-two-surfaces.json')]

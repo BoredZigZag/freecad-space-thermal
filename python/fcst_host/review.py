@@ -100,6 +100,11 @@ def request(model, options, case_id=None, thermal_input=None, *, read_mesh=None,
     options = settings(options)
     mode=options.pop('mode')
     envelope = dict(contract_version='1.0.0', model=model, material_laws=[], node_storage=[])
+    from fcst_app import assembly
+    mixed=any(map(assembly.marker,model['entities']))
+    if mixed and thermal_input is None and assembly.mesh_ref(model):
+        if read_mesh is None:reject('assembly_mesh')
+        thermal_input=assembly.thermal_input(model,read_mesh)
     if thermal_input is not None:
         from fcst_app.discretization import read_input
         envelope=read_input(thermal_input)
@@ -122,7 +127,7 @@ def request(model, options, case_id=None, thermal_input=None, *, read_mesh=None,
             reject('radiation_case_unsupported')
     elif case_id:
         from fcst_app.subdivision import is_grid
-        if any(e['kind'] in {'geometry','face','mesh','facet','element'} and not is_grid(e) for e in model['entities']):
+        if not mixed and any(e['kind'] in {'geometry','face','mesh','facet','element'} and not is_grid(e) for e in model['entities']):
             reject('environment_callback_required')
         environment_power={case['environment_id']:[0.0 for e in model['entities'] if e['kind']=='node']}
     if mode=='steady':
@@ -246,7 +251,12 @@ def attach_result(store, result, submitted_model, input_value, worker_hash):
 
 
 def query_result(store, result_id, *, historical=False):
-    derived = store.derived(result_id, historical=historical)
+    # Use one validated state for both the journal entry and the current
+    # model. A selection must never combine two different project revisions.
+    state = store.state()
+    derived = next((d for d in state['derived'] if d['id']==result_id),None)
+    if derived is None:reject('unknown_derived')
+    if derived['stale'] and not historical:reject('stale_result')
     artifact = next((a for a in store._artifacts() if a[0] == result_id and a[2] == 'review/'+result_id+'.json'), None)
     if artifact is None:
         reject('result_unavailable')
@@ -265,7 +275,7 @@ def query_result(store, result_id, *, historical=False):
             or derived['revision'] != value['model']['revision']):
         reject('result_identity')
     result = validate_result(value['result'], value['model'])
-    result['historical'] = derived['stale'] or value['model'] != store.snapshot()
+    result['historical'] = derived['stale'] or value['model'] != state['model']
     if result['historical'] and not historical:
         reject('stale_result')
     return result

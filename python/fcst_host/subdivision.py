@@ -4,6 +4,7 @@ from copy import deepcopy
 from itertools import product
 from pathlib import Path
 import math
+import json
 import tempfile
 
 from PySide6 import QtCore, QtGui, QtWidgets as W
@@ -59,6 +60,28 @@ def from_shape(shape):
         origin_m=[v*.001 for v in placement.multVec(origin)])
 
 
+def curved_shape(r, bounds):
+    """Revolve the meridian at the starting azimuth of the cell."""
+    import FreeCAD as App
+    import Part
+    k = r['kind']
+    index = fd.AZIMUTH[k]
+    start,stop = bounds[index]
+    def point(u,z=0):
+        params = [u,start,z] if index else [start,u]
+        return App.Vector(*(1000*x for x in fd.local_point(r,params)))
+    lo,hi = bounds[1-index]
+    if k == 'cylinder':
+        a,b = bounds[2]
+        corners=[point(lo,a),point(hi,a),point(hi,b),point(lo,b)]
+        section=Part.Face(Part.makePolygon(corners+corners[:1]))
+    elif k == 'sphere':
+        section=Part.Arc(point(lo),point((lo+hi)/2),point(hi)).toShape()
+    else:
+        section=Part.makeLine(point(lo),point(hi))
+    return section.revolve(App.Vector(),App.Vector(0,0,1),math.degrees(stop-start))
+
+
 def shapes(r,view):
     """Render the actual ownership regions. Keep the physical node locations for links."""
     import FreeCAD as App
@@ -76,6 +99,9 @@ def shapes(r,view):
         position=xyz(p['position_m'])
         if not bounds:
             shape=Part.makeSphere(max(.01,scale*10),position)
+        elif r['kind'] in fd.AZIMUTH:
+            shape=curved_shape(r,bounds)
+            shape.Placement=pose.multiply(shape.Placement)
         else:
             starts=[a*1000 for a,b in bounds]
             widths=[(b-a)*1000 for a,b in bounds]
@@ -92,6 +118,7 @@ def shapes(r,view):
 
 class GridPreview(W.QWidget):
     view=None
+    recipe=None
 
     def paintEvent(self,event):
         painter=QtGui.QPainter(self)
@@ -106,19 +133,30 @@ class GridPreview(W.QWidget):
             return x+.45*z,-y-.35*z
         bounds=[p['bounds_m'] for p in points if p['bounds_m']]
         extent=[max(b[i][1] for b in bounds) for i in range(len(bounds[0]))] if bounds else []
-        x,y=xy(extent)
-        factor=min((self.width()-68)/(x or 1),(self.height()-66)/(-y or 1) if y else float('inf'))
-        def project(values):
-            a,b=xy(values)
-            return QtCore.QPointF(self.width()/2+(a-x/2)*factor,self.height()/2+(b-y/2)*factor)
-        painter.setPen(QtGui.QPen(QtGui.QColor('#456578'),1))
+        curved=self.recipe['kind'] in fd.AZIMUTH
+        lines=[]
         for cell in bounds:
             for corner in product(*cell):
                 for axis,(lo,hi) in enumerate(cell):
-                    if corner[axis]==lo:
-                        end=list(corner)
-                        end[axis]=hi
-                        painter.drawLine(project(list(corner)),project(end))
+                    if corner[axis]!=lo:
+                        continue
+                    steps=16 if curved else 1
+                    samples=[]
+                    for i in range(steps+1):
+                        value=list(corner)
+                        value[axis]=lo+(hi-lo)*i/steps
+                        samples.append(fd.local_point(self.recipe,value))
+                    lines.extend(zip(samples,samples[1:]))
+        pixels=[xy(p['local_m']) for p in points]+[xy(v) for pair in lines for v in pair]
+        xs,ys=zip(*pixels)
+        x,y=(min(xs)+max(xs))/2,(min(ys)+max(ys))/2
+        factor=min((self.width()-68)/(max(xs)-min(xs) or 1),(self.height()-66)/(max(ys)-min(ys) or 1))
+        def project(values):
+            a,b=xy(values)
+            return QtCore.QPointF(self.width()/2+(a-x)*factor,self.height()/2+(b-y)*factor)
+        painter.setPen(QtGui.QPen(QtGui.QColor('#456578'),1))
+        for a,b in lines:
+            painter.drawLine(project(a),project(b))
         coords=[project(p['local_m']) for p in points]
         painter.setPen(QtGui.QPen(QtGui.QColor('#76cace'),1.4))
         for a,b in self.view['links']:
@@ -127,6 +165,10 @@ class GridPreview(W.QWidget):
         for i,pt in enumerate(coords):
             painter.setBrush(QtGui.QColor('#ffb666' if i>=self.view['physical_nodes'] else '#b1f6ed'))
             painter.drawEllipse(pt,4,4)
+            if 'number' in points[i] and len(points)<=48:
+                painter.setPen(QtGui.QColor('white'))
+                painter.drawText(pt+QtCore.QPointF(5,-4),str(points[i]['number']))
+                painter.setPen(QtCore.Qt.NoPen)
         painter.setPen(QtGui.QColor('white'))
         painter.drawText(12,19,'Local grid   '+'   '.join(['X →','Y ↑','Z ↗'][:len(extent)]))
         painter.end()
@@ -159,7 +201,7 @@ class SubdivisionDialog(W.QDialog):
             widget.setCurrentText(initial)
             form.addRow(label,widget)
             return widget
-        self.kind=combo('Object',list(fd.RANK) if r['source_hash'] else ['rod','plate','brick'],r['kind'])
+        self.kind=combo('Object',list(fd.RANK) if r['source_hash'] else ['rod','plate','brick',*fd.AZIMUTH],r['kind'])
         self.kind.setEnabled(not self.editing and not part)
         modes=['Manual','Lumped'] if fd.RANK[r['kind']] else ['Lumped']
         if part and part.Shape.Faces:
@@ -184,6 +226,37 @@ class SubdivisionDialog(W.QDialog):
             line.addWidget(count)
             form.addRow(line)
             self.axes.append((label,length,count))
+        self.sweep=W.QDoubleSpinBox()
+        self.sweep.setRange(.001,360)
+        self.sweep.setDecimals(6)
+        self.sweep.setValue(r.get('sweep_deg',360))
+        form.addRow('Azimuth sweep (°)',self.sweep)
+        advanced=W.QWidget()
+        tabs.addTab(advanced,'Spacing and interfaces')
+        options=W.QFormLayout(advanced)
+        self.fields={}
+        for name,hint in [('spacing','[[0,0.25,1],null]'),
+                          ('numbering','{"submodel":"Panel","start":1,"order":[0,1]}'),
+                          ('interfaces','[{"mode":"share","side":"min","peer":"object UUID"}]'),
+                          ('incident','[{"source":"surface","face":"surface","bounds":[[0,1],[0,1]],"power_W":12}]')]:
+            field=W.QLineEdit()
+            field.setPlaceholderText(hint)
+            field.setToolTip(hint)
+            if r.get(name) and (name!='spacing' or any(r[name])):
+                field.setText(json.dumps(r[name],separators=(',',':')))
+            self.fields[name]=field
+            options.addRow(name.title()+' (JSON)',field)
+        options.addRow(W.QLabel('Use normalized cuts per axis, or null for uniform spacing.\n'
+                                'Numbering order lists axis indices, fastest first.'))
+        self.widths=W.QPlainTextEdit()
+        self.widths.setReadOnly(True)
+        self.widths.setMaximumHeight(100)
+        options.addRow('Cell widths',self.widths)
+        peers=W.QPlainTextEdit()
+        peers.setReadOnly(True)
+        peers.setPlainText('\n'.join(e['label']+'  '+e['id'] for e in (self.model or {}).get('entities',[])
+                                     if fd.is_grid(e) and e['id']!=r['object_id']))
+        options.addRow('Other objects',peers)
         self.preview=GridPreview()
         self.preview.setMinimumSize(390,215)
         form.addRow(self.preview)
@@ -222,6 +295,8 @@ class SubdivisionDialog(W.QDialog):
             w.valueChanged.connect(self.refresh)
         for w in (self.kind,self.mode,self.placement):
             w.currentIndexChanged.connect(self.refresh)
+        for field in self.fields.values():
+            field.textChanged.connect(self.refresh)
         self.ends.toggled.connect(self.refresh)
         self.refresh()
 
@@ -231,8 +306,15 @@ class SubdivisionDialog(W.QDialog):
         rank=fd.RANK[kind]
         manual=self.mode.currentText()=='Manual'
         labels={'rod':['Length (m)','Area (m²)'],'plate':['X (m)','Y (m)','Thickness (m)'],
-                'brick':['X (m)','Y (m)','Z (m)'],'body':['Volume (m³)'],'shell':['Area (m²)','Thickness (m)']}[kind]
-        self.ends.setEnabled(manual)
+                'brick':['X (m)','Y (m)','Z (m)'],'body':['Volume (m³)'],'shell':['Area (m²)','Thickness (m)'],
+                'cylinder_shell':['Radius (m) / angle','Length (m) / Z','Thickness (m)'],
+                'cylinder':['Inner radius (m) / R','Outer radius (m) / angle','Length (m) / Z'],
+                'disk':['Inner radius (m) / R','Outer radius (m) / angle','Thickness (m)'],
+                'sphere':['Radius (m) / latitude','Thickness (m) / longitude'],
+                'cone':['Base radius (m) / angle','Slant (m) / slope','Thickness (m)']}[kind]
+        self.sweep.setEnabled(kind in fd.AZIMUTH)
+        self.ends.setEnabled(manual and kind not in ('sphere','cone','cylinder_shell'))
+        self.ends.setText('Prescribe both radii (inner, outer)' if kind in fd.AZIMUTH else 'Prescribe temperatures at both X ends')
         self.placement.setEnabled(manual)
         lengths,counts=[],[]
         for i,(label,length,count) in enumerate(self.axes):
@@ -247,7 +329,7 @@ class SubdivisionDialog(W.QDialog):
                 lengths.append(r['lengths_m'][i] if locked else length.value())
             if i<rank:
                 counts.append(count.value() if manual else 1)
-        fixed=manual and self.ends.isChecked()
+        fixed=self.ends.isEnabled() and self.ends.isChecked()
         for name in ('left','right'):
             self.values[name].setEnabled(fixed)
         r.update(kind=kind,lengths_m=lengths,counts=counts,mode=self.mode.currentText().lower(),
@@ -256,10 +338,19 @@ class SubdivisionDialog(W.QDialog):
         r.update({key:w.value() for key,w in self.values.items() if key in r})
         if not r['source_hash']:
             r['origin_m']=[field.value() for field in self.origin]
+        for key in fd.OPTIONS:
+            r.pop(key,None)
+        values={k:loads(w.text().encode()) for k,w in self.fields.items() if w.text().strip()}
+        r['version']=1
+        if values or kind in fd.AZIMUTH:
+            r.update(version=2,spacing=[None]*rank,numbering=None,interfaces=[],incident=[],
+                     sweep_deg=self.sweep.value() if kind in fd.AZIMUTH else 360)
+            r.update(values)
         return r
 
     def refresh(self):
         self.preview.view=None
+        self.widths.clear()
         self.preview.update()
         self.ok.setEnabled(False)
         automatic=self.mode.currentText()=='Automatic FEM'
@@ -268,10 +359,28 @@ class SubdivisionDialog(W.QDialog):
             if automatic:
                 self.status.setText('Continue to the existing Gmsh size and face settings.')
             else:
-                view=fd.prepare(self.model,self.files,r)[1] if self.model else fd.generate(r)[1]
+                from .review import new_model
+                if self.session and self.session.assembly:
+                    from fcst_app import assembly
+                    doc=deepcopy(self.session.assembly)
+                    if not self.editing:reject('use_assembly_editor')
+                    doc['grids']=[r if x['object_id']==r['object_id'] else x for x in doc['grids']]
+                    summary=assembly.preview(self.session.store,doc,self.revision)
+                    view=fd.generate(r)[1]
+                    view['project_nodes']=summary['physical_nodes']+summary['fem_nodes']
+                else:
+                    view=fd.prepare(self.model or new_model(),self.files,r)[1]
+                rows=[]
+                for i in range(len(r['counts'])):
+                    widths=dict.fromkeys(tuple(p['bounds_m'][i]) for p in view['points'] if p['bounds_m'])
+                    unit='rad' if i==fd.AZIMUTH.get(r['kind']) or r['kind']=='sphere' else 'm'
+                    rows.append(f'Axis {i} ({unit})  '+', '.join(f'{b-a:.6g}' for a,b in widths))
+                self.widths.setPlainText('\n'.join(rows))
+                self.preview.recipe=r
                 self.preview.view=view
                 self.status.setText(f"{view['physical_nodes']} physical nodes  ·  {view['reservoirs']} reservoirs  ·  "
-                                    f"{len(view['links'])} links  ·  {view['capacity_J_K']:.6g} J/K")
+                                    f"{len(view['links'])} links  ·  {view['capacity_J_K']:.6g} J/K  ·  "
+                                    f"{view.get('project_nodes',len(view['points']))} project nodes")
             self.ok.setEnabled(True)
         except ValueError as error:
             self.status.setText(str(error).replace('_',' '))

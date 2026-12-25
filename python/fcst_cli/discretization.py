@@ -10,6 +10,14 @@ from fcst_app.persistence import encode, reject, PersistenceError
 
 
 def parsers(commands):
+    for action in ('preview','apply'):
+        mixed=commands.add_parser('assembly-'+action)
+        mixed.add_argument('recipe',type=Path)
+        base=mixed.add_mutually_exclusive_group()
+        base.add_argument('--project',type=Path)
+        base.add_argument('--fem',type=Path,help='Prepared version 2 input for a new project')
+        mixed.add_argument('--expected-revision',type=int,required=True)
+        if action=='apply':mixed.add_argument('--output',type=Path,required=True)
     for action in ('preview', 'apply'):
         grid = commands.add_parser('subdivision-' + action)
         grid.add_argument('recipe', type=Path)
@@ -30,12 +38,36 @@ def parsers(commands):
 
 
 def _execute(args):
+    if args.command.startswith('assembly-'):
+        import uuid
+        from fcst_app import assembly
+        from fcst_app.discretization import assignment_payload
+        from fcst_app.persistence import Package,read_bounded
+        from fcst_app.store import ProjectStore
+        from fcst_host.review import new_model
+        doc=loads(read_bounded(args.recipe,131072))
+        if args.fem:
+            value=read_input(loads(read_bounded(args.fem,1048576)))
+            ref=assembly.mesh_ref(value['model'])
+            package=Package.create(value['model'],[(str(uuid.uuid4()),'conduction_input',
+                                  ref['path'],assignment_payload(value),[])])
+        else:
+            package=Package.open(args.project) if args.project else Package.create(new_model())
+        with ProjectStore.create(':memory:',package=package) as store:
+            view=assembly.preview(store,doc,args.expected_revision)
+            if args.command=='assembly-preview':return view
+            result=assembly.apply(store,doc,args.expected_revision,view['sha256']+'-'+str(args.expected_revision))
+            raw=store.export_package().zip_bytes()
+            try:
+                with args.output.open('xb') as stream:stream.write(raw)
+            except FileExistsError:reject('output_exists')
+            return result|view
     if args.command.startswith('subdivision-'):
         from fcst_app import subdivision
         from fcst_app.store import ProjectStore
         from fcst_app.persistence import Package, read_bounded
         from fcst_host.review import new_model
-        r = loads(read_bounded(args.recipe, 4096))
+        r = loads(read_bounded(args.recipe, 16384))
         package = Package.open(args.project) if args.project else Package.create(new_model())
         with ProjectStore.create(':memory:', package=package) as store:
             view = subdivision.preview(store, r, args.expected_revision)
@@ -64,9 +96,10 @@ def _execute(args):
     if args.input.suffix.lower()=='.fcst':
         from fcst_app.persistence import Package
         from fcst_app.subdivision import is_grid
-        model=Package.open(args.input).model
-        if not any(map(is_grid,model['entities'])):reject('subdivision_recipe')
-        value=dict(contract_version='1.0.0',model=model,material_laws=[],node_storage=[])
+        from fcst_app import assembly
+        package=Package.open(args.input)
+        if not any(map(is_grid,package.model['entities'])):reject('subdivision_recipe')
+        value=assembly.thermal_input(package.model,package.files.__getitem__)
     else:
         if args.input.stat().st_size>1048576:reject('spatial_input_limit')
         value=loads(args.input.read_bytes())

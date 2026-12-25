@@ -44,6 +44,18 @@ fixture code, acceptance registers and bounded verdicts. Run the subdivision
 unit and MCP checks, SUB-1a/b in the native spatial driver and SUB-1c in the
 installed host. Keep captured shapes and generated recipe bytes local.
 
+For WP-16.2 run SUB-2a and SUB-2b, SUB-2-host, the subdivision and MCP
+tests and the native radiation and environment transfers. Scan exact grid,
+mapping, UI, fixture and policy sources, candidate-bound verdicts, timings,
+commit metadata, board changes and PR prose. Keep raw incident histories,
+geometry, node IDs, host files, solver requests and logs local.
+
+For WP-16.3 run SUB-3a and SUB-3-host in the installed workbench and SUB-3b
+in the spatial driver, including offline campaign replay and rejection of
+stale assignments. Scan exact assembly, fixture and adapter sources, policy
+pins, bounded reports, timing summaries, commits, Project status and PR
+text. Local storage retains CAD captures, IDs, requests, campaigns and logs.
+
 WP-16 extends the publication-privacy boundary to exact spatial solver/adapters,
 versioned input/manifest schemas, synthetic primitive generators and bounded
 candidate/source/worker-bound reports. Its executable codec/staleness/evidence
@@ -1221,6 +1233,14 @@ existing WP-12 radiation and WP-17 environmental mapping interfaces.
 2. Add numbering and explicit sharing. Conserve storage and heat transfer
    at unequal interfaces and update incident-load maps after refinement.
 
+**In progress.** [Version 2 recipes](../docs/manual-subdivision.md#version-2-recipes)
+cover five curved primitives, normalized spacing, display numbering and
+mapped incident patches. Like Cartesian primitives support shared edge
+planes and unequal X contacts. Coaxial disks and cylinders support radial interfaces. The native spatial driver owns SUB-2a/b,
+the installed host owns SUB-2-host and the radiation driver checks transfer
+of native patch powers and motion histories. WP-19 reviews both Windows
+reports against the candidate, source, criteria and worker hashes.
+
 **Exit** requires SUB-2a and SUB-2b. Verify curved geometry and resistance
 independently, including refinement, seam and pole cases, shared ownership,
 unequal contacts, incident energy and rejection of bad spacing or numbering.
@@ -1235,6 +1255,11 @@ and reporting interfaces.
    coverage and require explicit reassignment on ambiguous CAD changes.
 2. Assemble lumped, manual and FE regions in one native solve. Bind
    interface maps, selection, result history and campaign replay to revisions.
+
+**In progress.** [Thermal assemblies](../docs/thermal-assemblies.md) use
+checked CAD captures, one prepared conduction assignment and explicit
+weighted links. The [evidence register](evidence/WP-16.3.json) tracks both
+Windows configurations for PR 56. WP-19 owns native release qualification.
 
 **Exit** requires SUB-3a and SUB-3b. Verify partition integrity, heat rate,
 storage and power, offline recovery and stale-result rejection in the mixed

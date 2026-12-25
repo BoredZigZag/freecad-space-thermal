@@ -15,6 +15,7 @@ def parsers(commands):
     run.add_argument("directory")
     run.add_argument("--worker", required=True)
     run.add_argument("--transient", help="JSON transient settings")
+    run.add_argument("--replay", help="Previous campaign.json for a portable assembly")
     report = commands.add_parser("campaign-report")
     report.add_argument("directory")
     report.add_argument("limits")
@@ -56,6 +57,14 @@ def html_report(report):
 def execute(args):
     try:
         if args.command == "campaign-run":
+            if Path(args.thermal_input).suffix.lower()=='.fcst':
+                from fcst_app.assembly import replay
+                from fcst_app.persistence import Package
+                return replay(Package.open(args.thermal_input),read_json(args.specification),
+                              Path(args.directory),Path(args.worker),
+                              previous=read_json(args.replay) if args.replay else None,
+                              transient=read_json(args.transient) if args.transient else None)
+            if getattr(args,'replay',None):reject('assembly_missing')
             return run_campaign(read_json(args.thermal_input), read_json(args.specification), args.directory,
                                 args.worker, transient=read_json(args.transient) if args.transient else None)
         report = report_campaign(args.directory, read_json(args.limits), campaign_sha256=args.campaign_sha256)

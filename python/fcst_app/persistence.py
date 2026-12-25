@@ -202,11 +202,14 @@ class Package:
                     or metadata["node_ids"] != result["node_ids"] or metadata["time_count"] != result["time_count"]
                     or sorted(metadata["quantities"]) != sorted(result["quantities"])):
                 reject("result_mismatch")
-        from .subdivision import is_grid, owned
+        from .subdivision import owned
         entities = {e['id']: e for e in self.model["entities"]}
+        from .assembly import marker, verify
+        if any(map(marker,entities.values())):
+            verify(self.model,self.files)
+        else:
+            owned(entities, self.files)
         for entity in self.model["entities"]:
-            if is_grid(entity):
-                owned(entity, self.files, entities)
             if entity["kind"] == "mesh":
                 metadata = array_metadata.get(entity["artifact"]["path"])
                 if not metadata or metadata["role"] != entity["role"] + "_mesh":

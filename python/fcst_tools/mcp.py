@@ -13,6 +13,8 @@ def input_hashes():
         ROOT/'python/fcst_tools/mcp.py',ROOT/'python/fcst_app/jobs.py',ROOT/'python/fcst_host/review.py',
         ROOT/'engine/src/contracts.cpp',ROOT/'engine/src/thermal_execution.inc',
         ROOT/'ci/mcp-acceptance.json',ROOT/'ci/mcp-requirements.lock',ROOT/'spec/mcp/2026-07-28.schema.json',ROOT/'spec/mcp/LICENSE']
+    paths += list((ROOT/'python/fcst_app').glob('subdivision*.py'))
+    paths += [ROOT/'python/fcst_app/assembly.py',ROOT/'tests/assembly_fixture.py']
     paths += [ROOT/name for name in ('tools/p0_profiles.py','tools/p0_fixture.py','python/fcst_app/radiation_case.py',
                                      'python/fcst_cli/solve.py','python/fcst_tools/p0.py','ci/p0-acceptance.json',
                                      'tests/fixtures/radiation/p0-two-surfaces.json')]

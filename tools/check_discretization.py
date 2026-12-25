@@ -154,6 +154,142 @@ def check(worker, report, native_build):
             errors.append(abs(heat(v,t)[view['points'][n//2]['id']]-exact))
         assert errors[2]<.0025 and errors[2]<errors[1]<errors[0],errors
 
+    def curved():
+        from fcst_app.subdivision import recipe, generate
+        for kind,dims,counts,measure in [
+                ('cylinder_shell',[2,3,.1],[12,4],1.2),
+                ('disk',[0,2,.1],[4,12],.4),
+                ('cylinder',[0,2,3],[3,12,4],12),
+                ('cone',[2,3,.1],[12,4],.6),
+                ('sphere',[2,.1],[6,12],1.6)]:
+            r=recipe(kind,dims,counts,density=2,specific_heat=3)
+            view=generate(r)[1]
+            near(view['volume_m3'],math.pi*measure)
+            near(view['capacity_J_K'],6*math.pi*measure)
+            assert len({tuple(p['position_m']) for p in view['points']})==math.prod(counts)
+            assert len(view['links'])-len(generate(dict(r,sweep_deg=180))[1]['links'])==math.prod(counts)//12
+            if kind!='cylinder_shell':
+                try:generate(dict(r,placement='edge'))
+                except ValueError as exc:assert 'use_centered' in str(exc)
+                else:raise AssertionError('singular_edge_accepted')
+        # Independent annular shell solution for r=1..3 m, L=2 m, k=4 W/m/K.
+        resistance=math.log(3)/(2*math.pi*4*2)
+        for n in criteria['annular_refinements']:
+            v,view=manual(recipe('cylinder',[1,3,2],[n,4,1],conductivity=4,ends_K=[300,400],
+                                 spacing=[[(i/n)**2 for i in range(n+1)],None,None]))
+            result={row['node_id']:row for row in run(v)['nodes']}
+            for point in view['points'][:-2]:
+                radius=math.hypot(*point['local_m'][:2])
+                near(result[point['id']]['temperature_K'],300+100*math.log(radius)/math.log(3),1e-6)
+            for p in view['points'][-2:]:
+                near(abs(result[p['id']]['boundary_power_W']),100/resistance,criteria['energy_absolute_W'])
+
+    def transfers():
+        from fcst_app import subdivision as sub
+        from fcst_app.persistence import Package
+        from fcst_app.store import ProjectStore
+        from fcst_host.review import new_model
+        patch=dict(face='surface',source='environment',bounds=[[0,1],[0,1]],power_W=12)
+        plate_r=sub.recipe('plate',[1,2,.5],[2,1],density=2,specific_heat=3,incident=[patch],
+                           spacing=[[0,.25,1],None])
+        v,view=manual(plate_r)
+        assert [row['power_W'] for row in view['incident_map']]==[3,9]
+        for t in heat(v,1).values():near(t,302,1e-6)
+        # Two unit-area plates. Heat flows through two half cells and a
+        # contact film. Prescribed boundary planes are test-fixture reservoirs.
+        with ProjectStore.create(':memory:',new_model()) as store:
+            a=sub.recipe('plate',[1,1,1],[1,3],conductivity=2)
+            b=sub.recipe('plate',[1,1,1],[1,2],origin_m=[1,0,0],conductivity=4,
+                         interfaces=[dict(peer=a['object_id'],mode='contact',side='min',h_W_m2K=8)],
+                         incident=[dict(face='surface',bounds=[[0,1],[0,1]],source='radiation',flux_W_m2=12)])
+            sub.apply(store,a,0,'a')
+            left={p['id'] for p in sub.generate(a)[1]['points']}
+            for rev,n in enumerate(criteria['interface_refinements'],1):
+                b['counts'][1]=n
+                sub.apply(store,b,rev,str(rev))
+                model=Package.from_zip(store.export_package().zip_bytes()).model
+                near(sum(e['power']['value'] for e in model['entities'] if e['kind']=='load'),12)
+                # Apply a uniform 12 W on the right, anchor all left nodes.
+                for e in model['entities']:
+                    if e['id'] in left:
+                        e.update(classification='prescribed',capacity=dict(value=0,unit='J/K'))
+                out=run(dict(model=model,contract_version='1.0.0',material_laws=[],node_storage=[]))
+                t={row['node_id']:row['temperature_K'] for row in out['nodes']}
+                for key,value in t.items():near(value,300 if key in left else 306,1e-6)
+                near(abs(sum(row['boundary_power_W'] for row in out['nodes'] if row['node_id'] in left)),12,
+                     criteria['energy_absolute_W'])
+                incoming=0
+                for e in model['entities']:
+                    if e['kind']!='conductor':continue
+                    i,j=e['from_node_id'],e['to_node_id']
+                    if (i in left)!=(j in left):
+                        incoming+=e['conductance']['value']*(t[i]-t[j])*(1 if j in left else -1)
+                near(incoming,12,criteria['energy_absolute_W'])
+        with ProjectStore.create(':memory:',new_model()) as store:
+            a=sub.recipe('rod',[1,1],[2],placement='edge',density=2,specific_heat=3,power_W=6)
+            b=sub.recipe('rod',[1,1],[2],placement='edge',density=2,specific_heat=3,power_W=6,
+                   object_id=identity('shared-rod'),origin_m=[1,0,0],
+                   interfaces=[dict(peer=a['object_id'],mode='share',side='min')])
+            sub.apply(store,a,0,'first')
+            sub.apply(store,b,1,'second')
+            v=dict(model=store.export_package().model,contract_version='1.0.0',material_laws=[],node_storage=[])
+            assert len(nodes(v))==3
+            near(sum(node['capacity']['value'] for node in nodes(v)),12)
+            for t in heat(v,1).values():near(t,301,1e-6)
+
+    def mixed_assembly():
+        from fcst_app import assembly, subdivision
+        from fcst_app.campaign import report_campaign
+        from fcst_app.persistence import Package, PersistenceError
+        from fcst_app.store import ProjectStore
+        from fcst_host import review
+        sys.path.insert(0,str(ROOT/'tests'))
+        from assembly_fixture import fixture
+        _,base,doc=fixture()
+        battery=subdivision.generate(doc['grids'][0])[1]['points'][0]['id']
+        spec=dict(seed=13,samples=0,parameters={},budget=dict(jobs=1,compute_s=40,
+                    per_run_s=30,memory_mb=512,artifact_bytes=1048576))
+        limits=dict(version=1,nodes={battery:dict(min_K=300,max_K=330,margin_K=1)})
+        with tempfile.TemporaryDirectory() as folder, ProjectStore.create(':memory:',package=base) as store:
+            previous=None
+            for rev,n in enumerate(criteria['assembly_refinements']):
+                doc['grids'][1]['counts']=[n,1]
+                outcome=assembly.apply(store,doc,rev,'panel-'+str(n))
+                if previous:
+                    assert result_id in outcome['invalidated']
+                    try:review.query_result(store,result_id)
+                    except PersistenceError as error:assert error.code=='stale_result'
+                    else:raise AssertionError('stale_result')
+                package=Package.from_zip(store.export_package().zip_bytes())
+                value=assembly.thermal_input(package.model,package.files.__getitem__)
+                assert value['model']==store.snapshot() and len(nodes(value))==n+5
+                near(sum(e['capacity']['value'] for e in nodes(value)),13)
+                near(sum(e['power']['value'] for e in package.model['entities'] if e['kind']=='load'),12)
+                out=run(value)
+                rows={row['node_id']:row for row in out['nodes']}
+                # 12 W through 1/4 + 1 + 1/2 + 1/2 K/W to a 300 K sink.
+                near(rows[battery]['temperature_K'],327,1e-7)
+                for i,p in enumerate(subdivision.generate(doc['grids'][1])[1]['points']):
+                    near(rows[p['id']]['temperature_K'],324-12*(i+.5)/n,1e-7)
+                for p in value['spatial']['points']:
+                    row=rows[p['node_id']]
+                    near(row['temperature_K'],300 if p['position'][0] else 306,1e-7)
+                    near(row['boundary_power_W'],-6 if p['position'][0] else 0,criteria['energy_absolute_W'])
+                result_id=review.attach_result(store,out,package.model,value,binary)
+                if previous:
+                    try:assembly.replay(package,spec,Path(folder)/'stale',worker,previous=previous)
+                    except PersistenceError as error:assert error.code=='assembly_stale_campaign'
+                    else:raise AssertionError('stale_campaign')
+                directory=Path(folder)/str(n)
+                previous=assembly.replay(package,spec,directory,worker)
+                assert previous['status']=='passed'
+                reopened=Package.from_zip(store.export_package().zip_bytes())
+                replay=assembly.replay(reopened,spec,directory/'replay',worker,previous=previous)
+                assert replay['runs'][0]['request_sha256']==previous['runs'][0]['request_sha256']
+                report=report_campaign(directory/'replay',limits,campaign_sha256=replay['campaign_sha256'])
+                near(report['runs'][0]['limits'][0]['max_K'],327,1e-7)
+                assert report['status']=='passed' and report['revision']==rev+1
+
     def patches():
         for topology in policy['families']:
             v=plate(2,2,topology=topology,conductivity=2) if topology in ('tri3','quad4') else brick(2,1,1,topology=topology,conductivity=2)
@@ -456,7 +592,8 @@ def check(worker, report, native_build):
     cases.update({'temperature-tensor-law':tensor_law,'spatial-transient-heating':spatial_heating,
                   'mixed-material-storage':mixed_storage,'td-material-mesh':td_mesh,
                   'td-brick-face-power':td_face_power,'td-cartesian-fd-network':td_fd_network,
-                  'td-saved-linear-elements':td_fe_mesh,'SUB-1a':lumped,'SUB-1b':manual_profiles})
+                  'td-saved-linear-elements':td_fe_mesh,'SUB-1a':lumped,'SUB-1b':manual_profiles,
+                  'SUB-2a':curved,'SUB-2b':transfers,'SUB-3b':mixed_assembly})
     for name,fn in cases.items():
         started=time.monotonic()
         try:fn();status='passed'

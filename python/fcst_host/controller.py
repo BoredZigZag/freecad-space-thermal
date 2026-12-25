@@ -176,7 +176,11 @@ class Session:
             receipt=loads(receipts[0][3]);path='geometry/'+receipt['source']['geometry']['id']+'.brep'
             brep=next(a[3] for a in store._artifacts() if a[2]==path)
             prepared=validate_receipt(receipt,brep)
-            if session.thermal_input is not None and prepared!=session.thermal_input:reject('cad_receipt')
+            from fcst_app.assembly import marker
+            if any(map(marker,store.snapshot()['entities'])):
+                if any(e not in store.snapshot()['entities'] for e in prepared['model']['entities']):
+                    reject('cad_receipt')
+            elif session.thermal_input is not None and prepared!=session.thermal_input:reject('cad_receipt')
         for artifact in store._artifacts():
             if artifact[2].startswith('review-settings/'):
                 from fcst_contracts import loads
@@ -290,21 +294,46 @@ class Session:
             local_shapes={}
             from fcst_app import subdivision as fd
             from .subdivision import shapes
+            from fcst_app import assembly
+            from .regions import region_shapes
+            self.assembly=None
             self.subdivisions={}
             regions={}
             positions={}
+            from fcst_contracts import loads
+            mixed=any(map(assembly.marker,model['entities']))
+            grid_entities=[e for e in model['entities'] if fd.is_grid(e)]
+            files={a[2]:a[3] for a in self.store._artifacts()} if mixed or grid_entities else {}
+            grids={e['id']:loads(files[e['artifact']['path']]) for e in grid_entities}
+            _,views=fd.assemble(grids)
+            captured={}
+            if mixed:
+                self.assembly=assembly.current(model,files)
+                captured=region_shapes(self.assembly,files)
+                if assembly.mesh_ref(model):
+                    self.thermal_input=assembly.thermal_input(model,files.__getitem__)
+            if self.thermal_input:
+                for p in self.thermal_input['spatial']['points']:
+                    positions[p['node_id']]=App.Vector(*(1000*x for x in p['position']))
             for entity in sorted(model['entities'],key=lambda e: 0 if e['kind']=='geometry' else 1):
                 obj = self.objects[entity['id']]
                 if entity['kind'] == 'geometry':
+                    if assembly.marker(entity):
+                        obj.ViewObject.Visibility=False
+                        obj.FCSTAttachmentState='thermal assembly'
+                        continue
                     if fd.is_grid(entity):
-                        from fcst_contracts import loads
-                        recipe=loads(self.read_artifact(entity['artifact']['path']))
-                        generated,view=fd.generate(recipe)
-                        self.subdivisions.update({e['id']:recipe for e in generated})
+                        recipe,view=views[entity['id']]
+                        self.subdivisions[entity['id']]=recipe
+                        owned=[]
                         for key,shape,position in shapes(recipe,view):
-                            regions[key]=shape
+                            if recipe['object_id'] in captured and recipe['mode']=='lumped':
+                                shape=captured[recipe['object_id']]
+                            self.subdivisions.setdefault(key,recipe)
+                            owned.append(shape)
+                            regions[key]=Part.makeCompound([regions[key],shape]) if key in regions else shape
                             positions[key]=position
-                        obj.Shape=Part.makeCompound([regions[p['id']] for p in view['points']])
+                        obj.Shape=Part.makeCompound(owned)
                         obj.ViewObject.Visibility=False
                         obj.FCSTAttachmentState='thermal subdivision'
                         continue
@@ -339,6 +368,9 @@ class Session:
                 if node['id'] in regions:
                     obj.Shape=regions[node['id']]
                     obj.FCSTAttachmentState='subdivision'
+                elif node['id'] in positions:
+                    obj.Shape=Part.makeSphere(1,positions[node['id']])
+                    obj.FCSTAttachmentState='FEM vertex'
                 else:
                     obj.Shape = Part.makeSphere(3, App.Vector((index % 8)*30, (index//8)*30, 0))
                 obj.ViewObject.ShapeColor = (.32,.65,.72)
@@ -396,13 +428,27 @@ class Session:
         outcome = review.change(self.store, entity, expected_revision=revision)
         return self._project_edit(outcome)
 
+    def assemble(self, doc, expected_revision, captures=None):
+        from fcst_app import assembly
+        assert_thread()
+        if self.diverged or self.root.FCSTModelHash != semantic_hash(self.store.snapshot()):
+            reject('host_reconciliation_required')
+        outcome=assembly.apply(self.store,doc,expected_revision,str(uuid.uuid4()),captures=captures)
+        return self._project_edit(outcome)
+
     def subdivide(self, recipe, expected_revision):
         from fcst_app import subdivision
         assert_thread()
         if self.diverged or self.root.FCSTModelHash != semantic_hash(self.store.snapshot()):
             reject('host_reconciliation_required')
+        if self.assembly:
+            doc=deepcopy(self.assembly)
+            if not any(r['object_id']==recipe['object_id'] for r in doc['grids']):
+                reject('use_assembly_editor')
+            doc['grids']=[recipe if r['object_id']==recipe['object_id'] else r for r in doc['grids']]
+            return self.assemble(doc,expected_revision)
         if self.thermal_input is not None:
-            reject('subdivision_mixed_profile')
+            reject('use_assembly_editor')
         outcome = subdivision.apply(self.store, recipe, expected_revision, str(uuid.uuid4()))
         return self._project_edit(outcome)
 
@@ -410,6 +456,7 @@ class Session:
         self.undo_revisions.append(outcome['revision'])
         self.clear_display()
         with self.projection():
+            self.reset_mesh_view()
             self.doc.openTransaction('FCST edit')
             try:
                 self.project()
@@ -418,6 +465,15 @@ class Session:
                 self.doc.abortTransaction()
                 raise
         return outcome
+
+    def reset_mesh_view(self):
+        if self.discretization_view is not None:
+            for obj in (self.discretization_view.result,self.discretization_view.mesh):
+                self.doc.removeObject(obj.Name)
+            self.discretization_view=None
+        if self.thermal_input and self.assembly:
+            from fcst_app.assembly import thermal_input
+            self.thermal_input=thermal_input(self.store.snapshot(),self.read_artifact)
 
     def undo(self):
         assert_thread()
@@ -430,6 +486,7 @@ class Session:
         self.undo_revisions.pop()
         self.store.mark_host_dirty()
         self.clear_display()
+        with self.projection():self.reset_mesh_view()
         self.project()
         return outcome
 

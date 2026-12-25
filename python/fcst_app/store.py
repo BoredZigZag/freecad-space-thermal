@@ -253,6 +253,10 @@ class ProjectStore:
 
     @staticmethod
     def _payload(operation, payload):
+        if operation == "assembly.apply":
+            from .assembly import validate
+            validate(payload)
+            return loads(encode(payload))
         if operation == "subdivision.apply":
             from .subdivision import validate
             validate(payload)
@@ -315,7 +319,7 @@ class ProjectStore:
 
     def preview(self, actor, scopes, project_id, expected_revision, payload, *, operation="changes.apply", ttl=300):
         self._authorize(actor, scopes, operation)
-        if operation == "subdivision.apply":
+        if operation in ("subdivision.apply", "assembly.apply"):
             reject("unsupported_operation")
         payload = self._payload(operation, payload)
         if not 0 < ttl <= 3600:
@@ -381,7 +385,7 @@ class ProjectStore:
         return artifacts
 
     def apply(self, actor, scopes, project_id, expected_revision, key, payload,
-              *, operation="changes.apply", plan_id=None, plan_hash=None):
+              *, operation="changes.apply", plan_id=None, plan_hash=None, captures=None):
         self._authorize(actor, scopes, operation)
         if not isinstance(key, str) or not key or len(key) > 128:
             reject("invalid_key")
@@ -413,7 +417,25 @@ class ProjectStore:
                         or plan["scopes"] != sorted(set(scopes))):
                     reject("invalid_plan")
             before = state["model"]
-            if operation == "subdivision.apply":
+            if operation == "assembly.apply":
+                from .assembly import CAPTURES, prepare
+                existing = self._artifacts()
+                files = {a[2]:a[3] for a in existing}
+                for path,data in (captures or {}).items():
+                    if path != CAPTURES+sha256(data).hexdigest()+'.json':
+                        reject('region_capture')
+                changes, artifacts, _ = prepare(before, files | (captures or {}), payload)
+                # Check one candidate closure for the whole edit. The surrounding
+                # SQLite transaction rolls back captures and recipes together.
+                additions = [(str(uuid.uuid5(uuid.UUID(project_id),path)), 'evidence', path, data, [])
+                             for path,data in (artifacts | (captures or {})).items() if path not in files]
+                if additions:
+                    package = Package.create(before,existing+additions,state=state,**self._package_metadata())
+                    self.db.executemany('INSERT INTO artifacts VALUES(?,?,?,?,?)',
+                        [(aid,role,path,encode(deps),data) for aid,role,path,data,deps in additions])
+                    self.db.execute('UPDATE package_manifest SET data=? WHERE id=1',(encode(package.manifest),))
+                after = self._edit(state, "changes.apply", self._payload("changes.apply", changes))
+            elif operation == "subdivision.apply":
                 from .subdivision import prepare, PREFIX
                 files = {a[2]: a[3] for a in self._artifacts()}
                 changes, view = prepare(before, files, payload)
@@ -425,8 +447,9 @@ class ProjectStore:
             else:
                 if operation == "changes.apply":
                     from .subdivision import is_grid
+                    from .assembly import marker
                     touched = set(payload["delete"]) | {e["id"] for e in payload["upsert"]}
-                    if any(e["id"] in touched and is_grid(e) for e in before["entities"]):
+                    if any(e["id"] in touched and (is_grid(e) or marker(e)) for e in before["entities"]):
                         reject("subdivision_assignment")
                 after = self._edit(state, operation, payload)
             self._validate_artifacts(after)

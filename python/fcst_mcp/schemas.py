@@ -41,7 +41,7 @@ def spec(name, args, result, required=None, *, edit=False):
     return dict(name=name, description='FCST '+name.replace('_',' '),
         inputSchema=bundle(obj(args, required)),outputSchema=bundle(result),
         annotations=dict(readOnlyHint=not edit, destructiveHint=edit,
-                         idempotentHint=not edit or name in {'changes_apply','changes_undo','subdivision_apply','solve_submit','jobs_cancel',
+                         idempotentHint=not edit or name in {'changes_apply','changes_undo','subdivision_apply','assembly_apply','solve_submit','jobs_cancel',
                              'nodes_create','conductors_create','materials_assign','optics_assign','loads_assign','cases_create'},
                          openWorldHint=False))
 
@@ -87,13 +87,43 @@ RECIPE = obj(dict(version=dict(const=1), object_id=UUID,
     origin_m=vector(3), rotation=dict(type='array',items=vector(3),minItems=3,maxItems=3),
     density=NUMBER,specific_heat=NUMBER,conductivity=NUMBER,temperature_K=NUMBER,power_W=NUMBER,
     ends_K=dict(anyOf=[vector(2),dict(type='null')]),source_hash=dict(type='string',maxLength=64)))
-add('subdivision_preview',BOUND|dict(recipe=RECIPE),obj(dict(
-    object_id=UUID,sha256=TEXT,physical_nodes=REV,reservoirs=REV,project_nodes=REV,
+PATCH = dict(source=dict(enum=['surface','radiation','environment']),face=TEXT,
+             bounds=dict(type='array',items=vector(2),minItems=2,maxItems=2))
+INTERFACE = dict(peer=UUID,side=dict(enum=['min','max']))
+GRID = obj(RECIPE['properties'] | dict(version=dict(const=2),
+    kind=dict(enum=['rod','plate','brick','cylinder_shell','cylinder','disk','cone','sphere']),
+    sweep_deg=NUMBER, spacing=dict(type='array',maxItems=3,items=dict(anyOf=[
+        dict(type='null'),dict(type='array',items=NUMBER,maxItems=257)])),
+    numbering=dict(anyOf=[dict(type='null'),obj(dict(submodel=TEXT,start=REV,
+        order=dict(type='array',items=REV,maxItems=3)))]),
+    incident=dict(type='array',maxItems=16,items=dict(anyOf=[obj(PATCH|{key:NUMBER})
+        for key in ('power_W','flux_W_m2')])),
+    interfaces=dict(type='array',maxItems=16,items=dict(anyOf=[
+        obj(INTERFACE|dict(mode=dict(const='share'))),
+        obj(INTERFACE|dict(mode=dict(const='contact'),h_W_m2K=NUMBER))]))))
+RECIPE = dict(anyOf=[RECIPE,GRID])
+POINT = dict(id=UUID,position_m=vector(3),bounds_m=dict(type='array',items=vector(2)),
+             local_m=dict(type='array',items=NUMBER))
+PREVIEW = dict(object_id=UUID,sha256=TEXT,physical_nodes=REV,reservoirs=REV,project_nodes=REV,
     volume_m3=NUMBER,capacity_J_K=NUMBER,power_W=NUMBER,
-    points=dict(type='array',items=obj(dict(id=UUID,position_m=vector(3),
-        bounds_m=dict(type='array',items=vector(2)),local_m=dict(type='array',items=NUMBER)))),
-    links=dict(type='array',items=vector(2)))))
+    points=dict(type='array',items=obj(POINT|dict(number=REV),list(POINT))),
+    links=dict(type='array',items=vector(2)))
+INCIDENT_MAP = dict(type='array',items=obj(dict(source=TEXT,patch=REV,node_id=UUID,
+                                                area_m2=NUMBER,weight=NUMBER,power_W=NUMBER)))
+add('subdivision_preview',BOUND|dict(recipe=RECIPE),
+    obj(PREVIEW|dict(incident_map=INCIDENT_MAP),list(PREVIEW)))
 add('subdivision_apply',BOUND|KEY|dict(recipe=RECIPE),CHANGE_RESULT,edit=True)
+PORT=dict(anyOf=[obj(dict(object_id=UUID,port=dict(enum=['min','max','lump']))),
+    obj(dict(points=dict(type='array',maxItems=256,items=obj(dict(point_id=UUID,weight=NUMBER)))))])
+GROUP=obj(dict(object_id=UUID,members=dict(type='array',items=TEXT,maxItems=64)))
+ASSEMBLY=obj(dict(version=dict(const=1),mesh_sha256=dict(anyOf=[TEXT,dict(type='null')]),
+    grids=dict(type='array',maxItems=64,items=RECIPE),
+    partitions=dict(type='array',maxItems=16,items=obj(dict(capture=TEXT,
+        groups=dict(type='array',maxItems=64,items=GROUP)))),
+    links=dict(type='array',maxItems=256,items=obj(dict(a=PORT,b=PORT,conductance_W_K=NUMBER)))))
+add('assembly_preview',BOUND|dict(recipe=ASSEMBLY),obj(dict(sha256=TEXT,physical_nodes=REV,
+    fem_nodes=REV,regions=REV,interface_links=REV,capacity_J_K=NUMBER,power_W=NUMBER)))
+add('assembly_apply',BOUND|KEY|dict(recipe=ASSEMBLY),CHANGE_RESULT,edit=True)
 for name,kind in [('nodes_create','node'),('conductors_create','conductor'),('materials_assign','material'),
                   ('optics_assign','optics'),('loads_assign','load'),('cases_create','case')]:
     add(name,BOUND|KEY|dict(entity={'$ref':'#/$defs/'+kind}),CHANGE_RESULT,edit=True)

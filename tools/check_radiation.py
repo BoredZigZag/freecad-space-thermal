@@ -33,6 +33,7 @@ def input_hashes():
              'python/fcst_cli/solve.py', 'python/fcst_cli/__main__.py', 'python/fcst_app/persistence.py',
              'python/fcst_contracts/__init__.py', 'python/fcst_contracts/bundle.json', 'engine/src/contracts.cpp',
              'spec/schemas/manifest-v4.schema.json', 'spec/schemas/mission-v1.schema.json']
+    paths.extend(p.relative_to(ROOT).as_posix() for p in (ROOT/'python/fcst_app').glob('subdivision*.py'))
     return {p: digest(ROOT/p) for p in paths}
 
 
@@ -226,6 +227,11 @@ def check_environment(execute, worker, steady_fixture, work):
                                         angles=[dict(time_s=0, angle_rad=0), dict(time_s=1, angle_rad=math.pi/2)])]
     moving['transient'].update(end=1, output_times=[0, 1])
     moving['transient'].pop('schedules')
+    # The receiving grids are independent of the mission time step.
+    from fcst_app.subdivision import generate, recipe
+    from fcst_app.subdivision_maps import map_history
+    patch=dict(source='environment',face='surface',bounds=[[0,1],[0,1]],power_W=0)
+    views={n:generate(recipe('disk',[0,1,.001],[n,4],incident=[patch]))[1] for n in (2,4,8)}
     errors = []
     for interval in [.5, .25, .125]:
         moving['mission']['maximum_interval_s'] = interval
@@ -235,6 +241,14 @@ def check_environment(execute, worker, steady_fixture, work):
         for row in rows:
             require(abs(row['solar_W']-20*math.cos(math.pi*row['time_s']/2)) < 1e-11)
         integral = sum((right['time_s']-left['time_s'])*left['solar_W'] for left, right in zip(rows, rows[1:]))
+        # Replay the native left-step history over a refined receiving disk.
+        # The worker already integrated incident watts over the source footprint.
+        for n,view in views.items():
+            history=list(map_history(view,0,rows,'solar_W'))
+            require(len(history)==len(rows) and len(history[0][1])==4*n)
+            energy=math.fsum((end-t)*math.fsum(powers.values())
+                             for (t,powers),(end,_) in zip(history,history[1:]))
+            require(abs(energy-integral)<1e-10)
         errors.append(abs(integral-40/math.pi))
     require(errors[2] < errors[1] < errors[0] and errors[2] < 1.3)
     interrupted = deepcopy(moving)
@@ -468,6 +482,17 @@ def check(subject, native, worker, output):
     source_error = max(float(np.max(np.abs(j-np.array([p['radiosity_W_m2'] for p in patches])))),
                        float(np.max(np.abs(internal-np.array([p['internal_W'] for p in patches])))),
                        float(np.max(np.abs(environment-np.array([p['environment_W'] for p in patches])))))
+    # Map the native lower plate's radiation and environmental power separately.
+    # Neither thermal refinement nor the number of triangles changes either sum.
+    from fcst_app.subdivision import generate, recipe
+    assignment=dict(face='surface',bounds=[[0,1],[0,1]])
+    incident=[dict(assignment,source='radiation',power_W=patches[0]['internal_W']),
+              dict(assignment,source='environment',power_W=patches[0]['environment_W'])]
+    for n in (2,4,8):
+        _,view=generate(recipe('plate',[1,1,.01],[n,2],incident=incident))
+        for index,expected in enumerate((internal[0],environment[0])):
+            watts=math.fsum(m['power_W'] for m in view['incident_map'] if m['patch']==index)
+            require(abs(watts-expected)<=policy['source_comparison_tolerance_W'])
     records.append(dict(id='independent-quadrature-and-radiosity', status='passed' if source_error <= policy['source_comparison_tolerance_W'] else 'failed'))
     require(max(abs(edge['area_factor_m2']-reference) for edge in result['edges']) < statistical['practical_absolute_error'])
     steady_fixture = json.loads((ROOT/'tests/fixtures/radiation/steady.json').read_bytes())

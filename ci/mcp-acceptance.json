@@ -25,6 +25,8 @@
     "test_no_listener_and_publication_summary_redacts_raw_inputs",
     "test_official_sdk_legacy_real_client",
     "test_preview_apply_replay_undo_and_scope",
+    "test_curved_subdivision_replay",
+    "test_mixed_assembly_authority_and_replay",
     "test_subdivision_preview_apply_and_authority",
     "test_separate_legacy_handshake_and_notifications",
     "test_tool_discovery_is_bounded_complete_and_stable",
