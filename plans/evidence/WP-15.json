@@ -1,0 +1,131 @@
+{
+  "work_package": "WP-15",
+  "status": "complete",
+  "scope": "Experimental native two-node, two-surface P0 demonstration on Windows. Full Q1 parity and v2 adapter qualification remain separate.",
+  "contract": "docs/p0-demonstration.md",
+  "acceptance_register": "ci/p0-acceptance.json",
+  "requirements": [
+    "API-005",
+    "TST-005"
+  ],
+  "implementation_pr": 44,
+  "tested_candidate": "609e74190e82d4aaa9342acebb3a218db93981b1",
+  "github_run": "https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51802445277",
+  "artifact": "foundation-handoff/p0.json",
+  "artifact_id": 17856280410,
+  "report_sha256": "5d34d4d9d29e50bd8279e462f9e5229dcc08873a62aa396886634cac6d99ea35",
+  "replay": "fcst qualify --gate P0 --reports REPORTS --report p0.json",
+  "gate": "P0",
+  "qualification": "experimental",
+  "execution_mode": "fcst_native",
+  "profiles": {
+    "host_profile": "FreeCAD 1.1.4 Windows cp311",
+    "mcp_profile": "2026-07-28 stdio metadata client"
+  },
+  "criteria_sha256": "8bd4f73d9ccc6166a8c8dfedac9164d79284f0775ef86e78fc449bc2879253b2",
+  "fixture_sha256": "549edf6a12ef58aeef364827269573a63b08abe740a4fd7ca6311ec34d240ffb",
+  "input_sha256": {
+    "ci/p0-acceptance.json": "8bd4f73d9ccc6166a8c8dfedac9164d79284f0775ef86e78fc449bc2879253b2",
+    "engine/src/environment.cpp": "f737172a28fe283900b06c471056e996f23b618222b40581ad5daa929660eda5",
+    "engine/src/radiation_loading.inc": "276aac6c4cbd28ace29bfeb9c040c60a9ed6b1b0ff71c742671c60b1159bfa35",
+    "python/fcst_app/radiation_case.py": "91141fdae3b38512e686d787b5438d4d9f116a843eb29bf840305acda38648be",
+    "python/fcst_cli/solve.py": "47bc18d60236dcca4b21a2de6eaf50ad8a5aec6145c55371fc54bd34284430a6",
+    "python/fcst_tools/p0.py": "a45cc44bcbb87eb45b25134610e0f01b5ad678cfa60c34b8366963a0b5f82576",
+    "tests/fixtures/radiation/p0-two-surfaces.json": "549edf6a12ef58aeef364827269573a63b08abe740a4fd7ca6311ec34d240ffb",
+    "tools/p0_fixture.py": "f11ffe19269ad7139cd1b632080879d9192fb53d5fb0038d99ca9c7d25ca5d89",
+    "tools/p0_host_payload.py": "cac151ca83456f76f6cf2b7b6a49a266f4a10d26c3e8f12194672360b13064c9",
+    "tools/p0_profiles.py": "f7400a280f3b06dda0aa2a544e19b77c8a9bba7e92ccdfb6f5e8cbca2096d295"
+  },
+  "checks": [
+    {
+      "id": "windows-debug",
+      "status": "passed",
+      "cli_mcp": {
+        "cli_temperature_hash": "d366b61e4ac9db1bf789ecb40e942ab079a60ab8965aa8780b19cdf897d29f0c",
+        "fixture_hash": "549edf6a12ef58aeef364827269573a63b08abe740a4fd7ca6311ec34d240ffb",
+        "mcp_temperature_hash": "d366b61e4ac9db1bf789ecb40e942ab079a60ab8965aa8780b19cdf897d29f0c",
+        "mesh_hash": "c93e587e5b5b38580c7bf58ef7216870c66e8a3fcd8f7acc4a822a6d6af1b47e",
+        "metrics": {
+          "energy_defect_J": 3.118816493952181e-08,
+          "environment_power_error_W": 0.7487490098612426,
+          "quadrature_difference": 1.2076261657334442e-09,
+          "radiation_power_error_W": 0.3038294261776784,
+          "temperature_error_K": 0.024332170098659844,
+          "view_factor": 0.27863742109390316
+        },
+        "model_hash": "d67671f19f8c3683c100c354a6f71dde1493a21bf2e5d9d1896d6d7a7b8a138f",
+        "parity_error_K": 0,
+        "reconnect": true,
+        "samples": 21
+      },
+      "evidence": {
+        "foundation-windows-debug/host.json": "d56e8ac014cbec93ec411b4eadf336f5209f700a686b7370183390338fb3a4fa",
+        "foundation-windows-debug/mcp.json": "6196d1dfa9c97762e1f02de843e43d7a40c4d8bd5b51965539c99c53e004048e",
+        "foundation-windows-debug/thermal.json": "53cd63683bbff769468d973cdc2da76c734e733e500bfaafb6a28386897fad79",
+        "foundation-windows-debug/verification.json": "e8eab746a82aa3ba679338a9843c87aba652458c798ba09aa24cd773b2047168"
+      },
+      "host": {
+        "contour_error": 1.8835912274361988e-08,
+        "edited_model_hash": "9d17734d380969f0f7e473bf37aafe87d5d970bf7e841f6dd2a24be5dd504c17",
+        "history_matches": true,
+        "model_hash": "d67671f19f8c3683c100c354a6f71dde1493a21bf2e5d9d1896d6d7a7b8a138f",
+        "partial_results": 0,
+        "recovered": true,
+        "samples": 21,
+        "stale_rejected": true,
+        "temperature_hash": "d366b61e4ac9db1bf789ecb40e942ab079a60ab8965aa8780b19cdf897d29f0c",
+        "terminal_states": [
+          "cancelled",
+          "interrupted"
+        ]
+      },
+      "worker_sha256": "43021ce899e3429c7fca466c55332909940cc4df215380200264937d05c465f6"
+    },
+    {
+      "id": "windows-release",
+      "status": "passed",
+      "cli_mcp": {
+        "cli_temperature_hash": "d366b61e4ac9db1bf789ecb40e942ab079a60ab8965aa8780b19cdf897d29f0c",
+        "fixture_hash": "549edf6a12ef58aeef364827269573a63b08abe740a4fd7ca6311ec34d240ffb",
+        "mcp_temperature_hash": "d366b61e4ac9db1bf789ecb40e942ab079a60ab8965aa8780b19cdf897d29f0c",
+        "mesh_hash": "c93e587e5b5b38580c7bf58ef7216870c66e8a3fcd8f7acc4a822a6d6af1b47e",
+        "metrics": {
+          "energy_defect_J": 3.118816493952181e-08,
+          "environment_power_error_W": 0.7487490098612426,
+          "quadrature_difference": 1.2076261657334442e-09,
+          "radiation_power_error_W": 0.3038294261776784,
+          "temperature_error_K": 0.024332170098659844,
+          "view_factor": 0.27863742109390316
+        },
+        "model_hash": "d67671f19f8c3683c100c354a6f71dde1493a21bf2e5d9d1896d6d7a7b8a138f",
+        "parity_error_K": 0,
+        "reconnect": true,
+        "samples": 21
+      },
+      "evidence": {
+        "foundation-windows-release/host.json": "4704021ffff12e6ae5e08405906a3d509da4a741b389515ccf085bb1b9aee8a2",
+        "foundation-windows-release/mcp.json": "755ae08d1093387f3c8540c420ada4dfc9c40cafddac4754a4e2f1895ad93b51",
+        "foundation-windows-release/thermal.json": "31a7daf372029bd4d17b033454d8f246df76246b4f865358f00a2a4595a05499",
+        "foundation-windows-release/verification.json": "9fdcad180acc1447476f9355509c032010f83fcc2337d9f4cf8375a2dd489054"
+      },
+      "host": {
+        "contour_error": 1.8835912274361988e-08,
+        "edited_model_hash": "9d17734d380969f0f7e473bf37aafe87d5d970bf7e841f6dd2a24be5dd504c17",
+        "history_matches": true,
+        "model_hash": "d67671f19f8c3683c100c354a6f71dde1493a21bf2e5d9d1896d6d7a7b8a138f",
+        "partial_results": 0,
+        "recovered": true,
+        "samples": 21,
+        "stale_rejected": true,
+        "temperature_hash": "d366b61e4ac9db1bf789ecb40e942ab079a60ab8965aa8780b19cdf897d29f0c",
+        "terminal_states": [
+          "cancelled",
+          "interrupted"
+        ]
+      },
+      "worker_sha256": "3f1aecc7006b779219c03261de75c68aa0e584905cd92115be62e05b1b4723a6"
+    }
+  ],
+  "blockers": [],
+  "publication": "TST-021 covers this bounded receipt, source and report digests, register updates, Project fields, commit metadata and PR prose. Generated models and raw execution logs stay local."
+}

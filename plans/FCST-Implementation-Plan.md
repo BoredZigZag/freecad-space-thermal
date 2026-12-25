@@ -308,7 +308,10 @@ the final `p0.json` and scalar timing summary before upload. The Foundation
 gate runs `python -m fcst_cli qualify --gate P0` on current-run reports for both
 presets. It rejects mismatched candidates, workers, fixture hashes, queried
 temperatures and recovery verdicts. Raw meshes, portable projects, process
-output, screenshots and operational stores stay local.
+output, screenshots and operational stores stay local. For the WP-15, WP-17
+and WP-18 status reconciliation, also scan the bounded completion record,
+Project field updates and final PR text. Replay P0 against the recorded
+candidate and compare the report digest before marking WP-15 complete.
 
 WP-17 executes `tools/check_radiation.py` in Debug and Release. TST-021
 covers exact mission and portable case schemas, synthetic test construction, outgoing history,
@@ -1124,6 +1127,12 @@ The [native P0 demonstration](../docs/p0-demonstration.md) uses a portable
 two-triangle scaffold, fixed-ID application edits, an independent quadrature
 and reduced transient oracle, and actual FreeCAD and MCP results. The Windows
 Foundation gate combines the candidate-bound receipts into one `p0.json`.
+
+[WP-15 completion evidence](evidence/WP-15.json) records the experimental
+P0 pass in both Windows configurations and the verified replay of the
+published aggregate. WP-17 and WP-18 retain their separate Q1 records for
+[native mission cases](evidence/WP-17.json) and [campaigns](evidence/WP-18.json).
+The plan validator checks the Project snapshot against each package status.
 
 1. Generate a two-node/two-surface project with explicit material, capacity, conductor, optical, environment/boundary and initial-condition values.
 2. Build/save/reopen it through CLI/API, FreeCAD and MCP operation sequences. Use fixed UUIDs or a declared identity map for parity.

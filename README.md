@@ -22,7 +22,11 @@ rectangular plate will default to manual counts. Choosing 4 × 3 will give
 | [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | Curved shapes, unequal spacing, numbering and contacts |
 | [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | Irregular CAD regions and assemblies mixing manual and FEM objects |
 
-### Existing spatial support
+### Existing native support
+
+The [WP-15 demonstration](docs/p0-demonstration.md) passed the experimental
+native P0 gate in Windows Debug and Release. Its [completion record](plans/evidence/WP-15.json)
+links the tested build to CLI, FreeCAD and MCP parity and recovery checks.
 
 The [native spatial profile](docs/discretization.md) adds FD rods, first-order
 shell/solid conduction, material enthalpy/tensors, explicit loads/contacts and
