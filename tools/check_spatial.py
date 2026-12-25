@@ -220,13 +220,15 @@ save_package(Package.create(m,a),sys.argv[1],expanded=sys.argv[3]=='True',fault=
         for name,digest0 in ledger["baseline_evidence"].items(): self.assertEqual(sha256((ROOT/name).read_bytes()).hexdigest(),digest0)
 
     def test_plan_identity_and_expected_cases(self):
-        from fcst_tools.delivery import FOUNDATION_CASES
+        from fcst_tools.delivery import COMMITTED_WORK_PACKAGES, FOUNDATION_CASES
         import csv
-        rows=list(csv.DictReader((ROOT/"plans/work-packages.csv").open(newline="")))
-        self.assertEqual(len(rows),22);self.assertEqual(len({r["id"] for r in rows}),22)
+        with (ROOT/"plans/work-packages.csv").open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertCountEqual([row["id"] for row in rows], COMMITTED_WORK_PACKAGES)
         for wp in ("WP-06","WP-07","WP-13","WP-16"):
             self.assertIn("WP-05.5",next(r for r in rows if r["id"]==wp)["depends_on"].split(";"))
-        acceptance=list(csv.DictReader((ROOT/"plans/WP-05.5-acceptance.csv").open(newline="")))
+        with (ROOT/"plans/WP-05.5-acceptance.csv").open(encoding="utf-8", newline="") as stream:
+            acceptance = list(csv.DictReader(stream))
         self.assertEqual({r["case_id"] for r in acceptance},FOUNDATION_CASES)
         self.assertEqual(set(CASE_TESTS)|{f"WP055-HOST-{i:03d}" for i in range(1,5)}|{"WP055-HAND-001","WP055-HAND-002"},FOUNDATION_CASES)
 
