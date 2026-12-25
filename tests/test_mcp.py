@@ -105,6 +105,23 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(self.store.snapshot()['revision'],1)
         self.assertEqual(sum(e['kind']=='node' for e in self.store.snapshot()['entities']),14)
 
+    def test_mixed_assembly_authority_and_replay(self):
+        from assembly_fixture import fixture
+        from fcst_app.store import ProjectStore
+        _,package,doc=fixture()
+        with ProjectStore.create(':memory:',package=package) as store:
+            policy=replace(self.policy,project_id=package.model['project_id'])
+            gateway=Gateway(store,policy)
+            args=dict(project_id=policy.project_id,expected_revision=0,recipe=doc)
+            view=gateway.call('assembly_preview',args)
+            self.assertEqual((view['fem_nodes'],view['physical_nodes'],view['capacity_J_K']),(4,3,13))
+            edit=args|dict(idempotency_key='mixed')
+            with self.assertRaisesRegex(PersistenceError,'authorization_required'):
+                Gateway(store,replace(policy,allow_edits=False)).call('assembly_apply',edit)
+            result=gateway.call('assembly_apply',edit)
+            self.assertEqual(result,gateway.call('assembly_apply',edit))
+            self.assertEqual(store.snapshot()['revision'],1)
+
     def test_curved_subdivision_replay(self):
         from fcst_app import subdivision as fd
         r=fd.recipe('disk',[0,1,.1],[2,4],spacing=[[0,.25,1],None],

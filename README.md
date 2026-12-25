@@ -20,7 +20,7 @@ Gmsh mesh size. See [examples and current limits](docs/manual-subdivision.md).
 |---|---|
 | [WP-16.1](https://github.com/BoredZigZag/freecad-space-thermal/issues/50) | [Complete](plans/evidence/WP-16.1.json) for lumping, rods, plates, bricks, preview and editable counts |
 | [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | In progress for curved shapes, unequal spacing, numbering and contacts |
-| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | Irregular CAD regions and assemblies mixing manual and FEM objects |
+| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | In progress for [CAD regions and mixed manual and FEM assemblies](docs/thermal-assemblies.md) |
 
 ### Existing native support
 

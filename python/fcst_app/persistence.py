@@ -204,7 +204,11 @@ class Package:
                 reject("result_mismatch")
         from .subdivision import owned
         entities = {e['id']: e for e in self.model["entities"]}
-        owned(entities, self.files)
+        from .assembly import marker, verify
+        if any(map(marker,entities.values())):
+            verify(self.model,self.files)
+        else:
+            owned(entities, self.files)
         for entity in self.model["entities"]:
             if entity["kind"] == "mesh":
                 metadata = array_metadata.get(entity["artifact"]["path"])

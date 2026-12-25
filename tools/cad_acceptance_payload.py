@@ -153,6 +153,10 @@ def check(folder,wait,passed,worker):
     passed('SUB-1c')
     check_curves(folder)
     passed('SUB-2-host')
+    check_regions(folder)
+    passed('SUB-3a')
+    check_mixed(folder,wait,worker)
+    passed('SUB-3-host')
 
 
 def check_subdivision(folder,wait,worker):
@@ -262,3 +266,116 @@ def check_curves(folder):
         view=fd.generate(r)[1]
         regions=list(shapes(r,view))
         assert len(regions)==8 and all(shape.isValid() for _,shape,_ in regions)
+
+
+def check_regions(folder):
+    import FreeCAD as App
+    import Part
+    from fcst_app import assembly
+    from fcst_host import workbench
+    from fcst_host.controller import Session
+    from fcst_host.regions import AssemblyDialog, capture, reconcile, regions
+    from fcst_app.persistence import PersistenceError
+    def fails(fn,code):
+        try:fn()
+        except PersistenceError as error:assert code in str(error),error
+        else:raise AssertionError(code)
+    origin=App.Vector()
+    pieces=[Part.makeBox(100,100,100,p) for p in (origin,App.Vector(100,0,0),App.Vector(0,100,0))]
+    body=pieces[0].fuse(pieces[1]).fuse(pieces[2]).removeSplitter()
+    fails(lambda:capture(body,pieces[:2]),'gap')
+    fails(lambda:capture(body,[pieces[0],pieces[0],pieces[1]]),'overlap')
+    fails(lambda:capture(body,[body.Faces[0]]),'solid_required')
+    fails(lambda:capture(body,pieces[:2]+[Part.makeBox(100,100,100,App.Vector(100,100,0))]),'outside')
+    faces=Part.makeCompound([Part.makePlane(100,100),Part.makePlane(100,100,App.Vector(100,0,0))])
+    shell=capture(faces)
+    assert reconcile(shell,Part.makeCompound(list(reversed(faces.Faces))))==[1,0]
+    split=Part.makeCompound([Part.makePlane(50,100),Part.makePlane(50,100,App.Vector(50,0,0)),faces.Faces[1]])
+    fails(lambda:reconcile(shell,split),'reassignment')
+    _,grids=regions(shell,[('one',[]),('one',[])])
+    assert len(grids)==1 and abs(grids[0]['lengths_m'][0]-.02)<1e-12
+    _,grids=regions(capture(body,pieces),[('a',[2,2,2]),('b',[]),('c',[])])
+    assert grids[0]['kind']=='brick'
+    session=Session.create(folder/'regions')
+    workbench.show(session)
+    selection=[]
+    with session.projection():
+        for shape in [body]+pieces:
+            obj=session.doc.addObject('PartDesign::Feature','Piece')
+            obj.Shape=shape
+            selection.append(obj)
+        session.doc.recompute()
+    dialog=AssemblyDialog(session,selection)
+    dialog.measure(False)
+    assert dialog.table.rowCount()==3,dialog.status.text()
+    dialog.group()
+    assert 'conductance_required' in dialog.status.text(),dialog.status.text()
+    for index in (1,2):
+        dialog.right.setCurrentIndex(index)
+        dialog.link()
+    assert dialog.commit_button.isEnabled(),dialog.status.text()
+    dialog.commit()
+    assert session.assembly,dialog.status.text()
+    nodes=[e for e in session.store.snapshot()['entities'] if e['kind']=='node']
+    assert len(nodes)==3 and abs(sum(e['capacity']['value'] for e in nodes)-7290)<1e-7
+    assert abs(sum(session.objects[e['id']].Shape.Volume for e in nodes)-3e6)<1e-6
+    session.save(folder/'regions.FCStd',folder/'regions.fcst')
+    session.close()
+    App.closeDocument(session.doc.Name)
+    session=Session.open(folder/'regions.fcst',folder/'regions-reopen')
+    assert session.assembly and all(session.objects[e['id']].Shape.isValid() for e in nodes)
+    session.close()
+    App.closeDocument(session.doc.Name)
+
+
+def check_mixed(folder,wait,worker):
+    import os
+    from pathlib import Path
+    import FreeCAD as App
+    from fcst_host import workbench
+    from fcst_host.controller import Session
+    from fcst_host.widgets import NativeJob
+    from fcst_host.regions import AssemblyDialog
+    from fcst_app.subdivision import generate
+    from fcst_app.persistence import PersistenceError
+    namespace={}
+    path=Path(os.environ['FCST_HOST_ROOT'])/'tests/assembly_fixture.py'
+    exec(compile(path.read_text(encoding='utf-8'),'assembly_fixture.py','exec'),namespace)
+    value,_,doc=namespace['fixture']()
+    session=Session.create(folder/'mixed',thermal_input=value)
+    workbench.show(session)
+    dialog=AssemblyDialog(session,[])
+    dialog.doc=doc
+    dialog.write()
+    assert dialog.commit_button.isEnabled(),dialog.status.text()
+    dialog.commit()
+    assert session.assembly,dialog.status.text()
+    session.options['mode']='steady'
+    job=NativeJob(session,worker)
+    session.job=job
+    job.start()
+    wait(lambda:job.state not in ('queued','running'))
+    assert job.state=='succeeded' and session.result is not None
+    ids=[p['id'] for r in doc['grids'] for p in generate(r)[1]['points']]
+    ids.extend(p['node_id'] for p in value['spatial']['points'])
+    for node,expected in zip(ids,[327,321,315,306,300,306,300]):
+        session.panel.select_entity(node)
+        assert session.panel.selected==node and abs(session.panel.history.points[0][1]-expected)<1e-7
+    temperatures=list(session.discretization_view.result.Temperature)
+    assert len(temperatures)==4 and all(abs(t-e)<1e-7 for t,e in zip(temperatures,[306,300,306,300]))
+    session.save(folder/'mixed.FCStd',folder/'mixed.fcst')
+    session.close()
+    App.closeDocument(session.doc.Name)
+    session=Session.open(folder/'mixed.fcst',folder/'mixed-reopen')
+    assert session.result and abs(session.show_sample(0,ids[0])['history'][0][1]-327)<1e-7
+    previous=session.result_id
+    doc['grids'][1]['counts']=[4,1]
+    session.assemble(doc,1)
+    assert session.result is None and session.thermal_input['model']['revision']==2
+    try:session.load_result(previous)
+    except PersistenceError as error:assert 'stale' in str(error)
+    else:raise AssertionError('stale_result')
+    session.undo()
+    assert session.assembly['grids'][1]['counts']==[2,1]
+    session.close()
+    App.closeDocument(session.doc.Name)

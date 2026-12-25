@@ -269,7 +269,8 @@ def prepare(model, files, r):
     validate(r)
     current = {e['id']:e for e in model['entities']}
     oid = r['object_id']
-    if any(e['kind'] in ('mesh','element','radiation') for e in current.values()):
+    from .assembly import marker
+    if any(marker(e) or e['kind'] in ('mesh','element','radiation') for e in current.values()):
         reject('subdivision_mixed_profile')
     previous,objects = owned(current,files)
     if oid in current:

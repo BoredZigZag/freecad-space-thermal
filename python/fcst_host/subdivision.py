@@ -360,7 +360,16 @@ class SubdivisionDialog(W.QDialog):
                 self.status.setText('Continue to the existing Gmsh size and face settings.')
             else:
                 from .review import new_model
-                view=fd.prepare(self.model or new_model(),self.files,r)[1]
+                if self.session and self.session.assembly:
+                    from fcst_app import assembly
+                    doc=deepcopy(self.session.assembly)
+                    if not self.editing:reject('use_assembly_editor')
+                    doc['grids']=[r if x['object_id']==r['object_id'] else x for x in doc['grids']]
+                    summary=assembly.preview(self.session.store,doc,self.revision)
+                    view=fd.generate(r)[1]
+                    view['project_nodes']=summary['physical_nodes']+summary['fem_nodes']
+                else:
+                    view=fd.prepare(self.model or new_model(),self.files,r)[1]
                 rows=[]
                 for i in range(len(r['counts'])):
                     widths=dict.fromkeys(tuple(p['bounds_m'][i]) for p in view['points'] if p['bounds_m'])

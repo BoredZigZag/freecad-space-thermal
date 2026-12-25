@@ -50,6 +50,12 @@ mapping, UI, fixture and policy sources, candidate-bound verdicts, timings,
 commit metadata, board changes and PR prose. Keep raw incident histories,
 geometry, node IDs, host files, solver requests and logs local.
 
+For WP-16.3 run SUB-3a and SUB-3-host in the installed workbench and SUB-3b
+in the spatial driver, including offline campaign replay and rejection of
+stale assignments. Scan exact assembly, fixture and adapter sources, policy
+pins, bounded reports, timing summaries, commits, Project status and PR
+text. Local storage retains CAD captures, IDs, requests, campaigns and logs.
+
 WP-16 extends the publication-privacy boundary to exact spatial solver/adapters,
 versioned input/manifest schemas, synthetic primitive generators and bounded
 candidate/source/worker-bound reports. Its executable codec/staleness/evidence
@@ -1249,6 +1255,11 @@ and reporting interfaces.
    coverage and require explicit reassignment on ambiguous CAD changes.
 2. Assemble lumped, manual and FE regions in one native solve. Bind
    interface maps, selection, result history and campaign replay to revisions.
+
+**In progress.** [Thermal assemblies](../docs/thermal-assemblies.md) use
+checked CAD captures, one prepared conduction assignment and explicit
+weighted links. The [evidence register](evidence/WP-16.3.json) tracks both
+Windows configurations for PR 56. WP-19 owns native release qualification.
 
 **Exit** requires SUB-3a and SUB-3b. Verify partition integrity, heat rate,
 storage and power, offline recovery and stale-result rejection in the mixed

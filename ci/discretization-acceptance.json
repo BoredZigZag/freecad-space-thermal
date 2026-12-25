@@ -37,10 +37,12 @@
     "SUB-1a",
     "SUB-1b",
     "SUB-2a",
-    "SUB-2b"
+    "SUB-2b",
+    "SUB-3b"
   ],
   "criteria": {
     "annular_refinements": [1, 3, 6],
+    "assembly_refinements": [2, 4],
     "interface_refinements": [2, 4, 8],
     "patch_absolute": 1e-09,
     "jacobian_absolute": 1e-05,

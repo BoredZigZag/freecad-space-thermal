@@ -237,6 +237,59 @@ def check(worker, report, native_build):
             near(sum(node['capacity']['value'] for node in nodes(v)),12)
             for t in heat(v,1).values():near(t,301,1e-6)
 
+    def mixed_assembly():
+        from fcst_app import assembly, subdivision
+        from fcst_app.campaign import report_campaign
+        from fcst_app.persistence import Package, PersistenceError
+        from fcst_app.store import ProjectStore
+        from fcst_host import review
+        sys.path.insert(0,str(ROOT/'tests'))
+        from assembly_fixture import fixture
+        _,base,doc=fixture()
+        battery=subdivision.generate(doc['grids'][0])[1]['points'][0]['id']
+        spec=dict(seed=13,samples=0,parameters={},budget=dict(jobs=1,compute_s=40,
+                    per_run_s=30,memory_mb=512,artifact_bytes=1048576))
+        limits=dict(version=1,nodes={battery:dict(min_K=300,max_K=330,margin_K=1)})
+        with tempfile.TemporaryDirectory() as folder, ProjectStore.create(':memory:',package=base) as store:
+            previous=None
+            for rev,n in enumerate(criteria['assembly_refinements']):
+                doc['grids'][1]['counts']=[n,1]
+                outcome=assembly.apply(store,doc,rev,'panel-'+str(n))
+                if previous:
+                    assert result_id in outcome['invalidated']
+                    try:review.query_result(store,result_id)
+                    except PersistenceError as error:assert error.code=='stale_result'
+                    else:raise AssertionError('stale_result')
+                package=Package.from_zip(store.export_package().zip_bytes())
+                value=assembly.thermal_input(package.model,package.files.__getitem__)
+                assert value['model']==store.snapshot() and len(nodes(value))==n+5
+                near(sum(e['capacity']['value'] for e in nodes(value)),13)
+                near(sum(e['power']['value'] for e in package.model['entities'] if e['kind']=='load'),12)
+                out=run(value)
+                rows={row['node_id']:row for row in out['nodes']}
+                # 12 W through 1/4 + 1 + 1/2 + 1/2 K/W to a 300 K sink.
+                near(rows[battery]['temperature_K'],327,1e-7)
+                for i,p in enumerate(subdivision.generate(doc['grids'][1])[1]['points']):
+                    near(rows[p['id']]['temperature_K'],324-12*(i+.5)/n,1e-7)
+                for p in value['spatial']['points']:
+                    row=rows[p['node_id']]
+                    near(row['temperature_K'],300 if p['position'][0] else 306,1e-7)
+                    near(row['boundary_power_W'],-6 if p['position'][0] else 0,criteria['energy_absolute_W'])
+                result_id=review.attach_result(store,out,package.model,value,binary)
+                if previous:
+                    try:assembly.replay(package,spec,Path(folder)/'stale',worker,previous=previous)
+                    except PersistenceError as error:assert error.code=='assembly_stale_campaign'
+                    else:raise AssertionError('stale_campaign')
+                directory=Path(folder)/str(n)
+                previous=assembly.replay(package,spec,directory,worker)
+                assert previous['status']=='passed'
+                reopened=Package.from_zip(store.export_package().zip_bytes())
+                replay=assembly.replay(reopened,spec,directory/'replay',worker,previous=previous)
+                assert replay['runs'][0]['request_sha256']==previous['runs'][0]['request_sha256']
+                report=report_campaign(directory/'replay',limits,campaign_sha256=replay['campaign_sha256'])
+                near(report['runs'][0]['limits'][0]['max_K'],327,1e-7)
+                assert report['status']=='passed' and report['revision']==rev+1
+
     def patches():
         for topology in policy['families']:
             v=plate(2,2,topology=topology,conductivity=2) if topology in ('tri3','quad4') else brick(2,1,1,topology=topology,conductivity=2)
@@ -540,7 +593,7 @@ def check(worker, report, native_build):
                   'mixed-material-storage':mixed_storage,'td-material-mesh':td_mesh,
                   'td-brick-face-power':td_face_power,'td-cartesian-fd-network':td_fd_network,
                   'td-saved-linear-elements':td_fe_mesh,'SUB-1a':lumped,'SUB-1b':manual_profiles,
-                  'SUB-2a':curved,'SUB-2b':transfers})
+                  'SUB-2a':curved,'SUB-2b':transfers,'SUB-3b':mixed_assembly})
     for name,fn in cases.items():
         started=time.monotonic()
         try:fn();status='passed'

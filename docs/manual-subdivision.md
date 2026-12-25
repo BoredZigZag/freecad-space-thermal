@@ -155,6 +155,12 @@ changing the worker's time intervals. Use a zero static patch for this mapping.
 These transfers require explicit footprints. They do not infer visibility or
 automatically run a coupled radiation solve on the manual network.
 
+## CAD regions and mixed assemblies
+
+[WP-16.3](thermal-assemblies.md) adds editable shell and solid coverage,
+explicit links to FEM points, selection, stale-result checks and campaign
+replay. Its worked example combines a battery, plate and bracket.
+
 ## Design across WP-16.1 through WP-16.3
 
 The following describes the full target. WP-16.2 adds curved geometries,

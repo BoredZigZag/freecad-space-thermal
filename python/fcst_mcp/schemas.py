@@ -41,7 +41,7 @@ def spec(name, args, result, required=None, *, edit=False):
     return dict(name=name, description='FCST '+name.replace('_',' '),
         inputSchema=bundle(obj(args, required)),outputSchema=bundle(result),
         annotations=dict(readOnlyHint=not edit, destructiveHint=edit,
-                         idempotentHint=not edit or name in {'changes_apply','changes_undo','subdivision_apply','solve_submit','jobs_cancel',
+                         idempotentHint=not edit or name in {'changes_apply','changes_undo','subdivision_apply','assembly_apply','solve_submit','jobs_cancel',
                              'nodes_create','conductors_create','materials_assign','optics_assign','loads_assign','cases_create'},
                          openWorldHint=False))
 
@@ -113,6 +113,17 @@ INCIDENT_MAP = dict(type='array',items=obj(dict(source=TEXT,patch=REV,node_id=UU
 add('subdivision_preview',BOUND|dict(recipe=RECIPE),
     obj(PREVIEW|dict(incident_map=INCIDENT_MAP),list(PREVIEW)))
 add('subdivision_apply',BOUND|KEY|dict(recipe=RECIPE),CHANGE_RESULT,edit=True)
+PORT=dict(anyOf=[obj(dict(object_id=UUID,port=dict(enum=['min','max','lump']))),
+    obj(dict(points=dict(type='array',maxItems=256,items=obj(dict(point_id=UUID,weight=NUMBER)))))])
+GROUP=obj(dict(object_id=UUID,members=dict(type='array',items=TEXT,maxItems=64)))
+ASSEMBLY=obj(dict(version=dict(const=1),mesh_sha256=dict(anyOf=[TEXT,dict(type='null')]),
+    grids=dict(type='array',maxItems=64,items=RECIPE),
+    partitions=dict(type='array',maxItems=16,items=obj(dict(capture=TEXT,
+        groups=dict(type='array',maxItems=64,items=GROUP)))),
+    links=dict(type='array',maxItems=256,items=obj(dict(a=PORT,b=PORT,conductance_W_K=NUMBER)))))
+add('assembly_preview',BOUND|dict(recipe=ASSEMBLY),obj(dict(sha256=TEXT,physical_nodes=REV,
+    fem_nodes=REV,regions=REV,interface_links=REV,capacity_J_K=NUMBER,power_W=NUMBER)))
+add('assembly_apply',BOUND|KEY|dict(recipe=ASSEMBLY),CHANGE_RESULT,edit=True)
 for name,kind in [('nodes_create','node'),('conductors_create','conductor'),('materials_assign','material'),
                   ('optics_assign','optics'),('loads_assign','load'),('cases_create','case')]:
     add(name,BOUND|KEY|dict(entity={'$ref':'#/$defs/'+kind}),CHANGE_RESULT,edit=True)

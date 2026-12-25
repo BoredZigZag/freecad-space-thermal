@@ -1,6 +1,10 @@
 {
   "schema_version": 1,
   "unit_cases": [
+    "test_assembly.AssemblyTests.test_cli_preview_apply_and_current_input",
+    "test_assembly.AssemblyTests.test_explicit_partition_coverage",
+    "test_assembly.AssemblyTests.test_portable_refinement_undo_and_integrity",
+    "test_assembly.AssemblyTests.test_reject_missing_links_weights_mesh_and_double_storage",
     "test_cad_mesh.CadMeshTests.test_assignment_conflicts_receipt_tampering_and_unsupported_orders_reject",
     "test_cad_mesh.CadMeshTests.test_face_contact_uses_area_weights_and_requires_explicit_reassignment",
     "test_cad_mesh.CadMeshTests.test_face_total_power_flux_and_convection_have_explicit_integrals",
@@ -186,6 +190,7 @@
     "test_mcp.MCPTests.test_no_listener_and_publication_summary_redacts_raw_inputs",
     "test_mcp.MCPTests.test_preview_apply_replay_undo_and_scope",
     "test_mcp.MCPTests.test_curved_subdivision_replay",
+    "test_mcp.MCPTests.test_mixed_assembly_authority_and_replay",
     "test_mcp.MCPTests.test_subdivision_preview_apply_and_authority",
     "test_mcp.MCPTests.test_separate_legacy_handshake_and_notifications",
     "test_mcp.MCPTests.test_tool_discovery_is_bounded_complete_and_stable",

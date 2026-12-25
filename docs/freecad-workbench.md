@@ -63,7 +63,8 @@ Select a generated object or node to edit its [subdivision](manual-subdivision.m
 Cancel discards the preview. Apply records one undoable revision. If a change
 would remove an externally referenced node, resolve that assignment first.
 For CAD with faces, **Automatic FEM** opens the existing Gmsh settings.
-Combining those meshes with manual objects is planned for WP-16.3.
+Use **Thermal regions and interfaces…** to [group faces, check solid
+partitions and couple manual objects to a prepared FEM mesh](thermal-assemblies.md).
 
 ## Solving and reviewing
 

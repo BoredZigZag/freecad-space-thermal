@@ -1,0 +1,32 @@
+{
+  "work_package": "WP-16.3",
+  "status": "in_progress",
+  "scope": "Explicit CAD face groups, partitioned solids, manual networks and one prepared conduction mesh",
+  "contract": "docs/thermal-assemblies.md",
+  "checks": [
+    {
+      "id": "SUB-3a",
+      "driver": "tools/check_host.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Installed CAD kernel coverage, intersection and identity checks, storage, explicit assignment and reopen"
+    },
+    {
+      "id": "SUB-3b",
+      "driver": "tools/check_discretization.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Mixed series resistance, power, capacity, refinement, stale-result rejection and offline campaign replay",
+      "related": ["tests/test_assembly.py", "tools/check_mcp.py"]
+    },
+    {
+      "id": "SUB-3-host",
+      "driver": "tools/check_host.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Installed mixed solve, selection and FEM history display, portable recovery, invalidation and undo"
+    }
+  ],
+  "blockers": ["Review both Windows candidate reports on PR 56 before recording completion for issue 52."],
+  "publication": "TST-021 allows synthetic fixtures, bounded verdicts and scalar timings. Keep source geometry, projects and campaign results local."
+}

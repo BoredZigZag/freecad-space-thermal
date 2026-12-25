@@ -183,12 +183,14 @@ def register():
     if 'FCSTWorkbench' in Gui.listWorkbenches(): return
     from .cad_dialog import open_selected
     from .subdivision import open_dialog
+    from .regions import open_regions
     for name,title,action,active in (
         ('New','New thermal model',create,False),
         ('Example','Open analytic network',lambda:create(True),False),
         ('Open','Open project',open_project,False),
         ('SpatialModel','Open spatial thermal model',open_spatial_model,False),
         ('Subdivision','Thermal subdivision…',open_dialog,False),
+        ('Regions','Thermal regions and interfaces…',open_regions,False),
         ('NewPrimitive','Add thermal primitive…',lambda:open_dialog(new=True),False),
         ('MeshCAD','Mesh selected CAD thermal model',open_selected,False),
         ('Save','Save project',save_project,True),
@@ -207,7 +209,7 @@ def register():
         MenuText='FCST Thermal'; ToolTip='Spacecraft thermal modeling and result review'
 
         def Initialize(self):
-            commands=['FCST_'+n for n in ('New','Example','Open','SpatialModel','Subdivision','MeshCAD','Save','Undo','Reconcile','Surface','Bind','Field','Settings','Solve')]
+            commands=['FCST_'+n for n in ('New','Example','Open','SpatialModel','Subdivision','Regions','MeshCAD','Save','Undo','Reconcile','Surface','Bind','Field','Settings','Solve')]
             self.appendToolbar('FCST Thermal',commands)
             self.appendMenu('FCST Thermal',commands)
             self.appendMenu(['FCST Thermal','Create'],['FCST_NewPrimitive']+['FCST_Add_'+k for k in ('submodel','node','face','facet','material','optics','conductor','load','environment','case','frame','control')])
