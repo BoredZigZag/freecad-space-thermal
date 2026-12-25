@@ -35,6 +35,7 @@
     "WP16-CAD-PERSISTENCE",
     "WP16-CAD-COMMAND",
     "SUB-1c",
+    "SUB-2-host",
     "WP15-HOST-RADIATION"
   ],
   "criteria": {

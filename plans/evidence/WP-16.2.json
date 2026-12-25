@@ -1,0 +1,33 @@
+{
+  "work_package": "WP-16.2",
+  "status": "in_progress",
+  "scope": "Curved and nonuniform control volumes, display numbering, sharing, Cartesian and radial contacts and incident maps",
+  "contract": "docs/manual-subdivision.md",
+  "checks": [
+    {
+      "id": "SUB-2a",
+      "driver": "tools/check_discretization.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Analytic measures, periodic seams, singularity rejection and annular steady resistance under radial refinement",
+      "related": ["tests/test_curved_subdivision.py"]
+    },
+    {
+      "id": "SUB-2b",
+      "driver": "tools/check_discretization.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Unequal face power, shared capacity, conservative contact refinement and portable replay",
+      "related": ["tools/check_radiation.py", "tools/check_mcp.py", "tests/test_mcp.py"]
+    },
+    {
+      "id": "SUB-2-host",
+      "driver": "tools/check_host.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Installed FreeCAD curved regions, spacing diagnostics, numbering and portable reopen"
+    }
+  ],
+  "blockers": ["Review the candidate reports from both Windows configurations for issue 51 before recording completion."],
+  "publication": "TST-021 covers exact source, metadata, bounded verdicts, scalar timings and final GitHub text. Raw geometry, histories and models stay local."
+}

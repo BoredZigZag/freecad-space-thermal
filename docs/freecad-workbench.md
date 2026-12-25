@@ -49,10 +49,14 @@ and geometry-free nodes use an explicitly abstract network layout.
 ## Thermal subdivision
 
 Open **Thermal subdivision…** with a single CAD object selected, or use
-**Add thermal primitive…** to start a new rod, plate or brick. Set the
+**Add thermal primitive…** to start a Cartesian or curved primitive. Set the
 counts along the local axes. Check the boundaries, links, physical count,
 reservoir count and heat capacity in the preview. Use **Material and loads**
 to set material properties, initial temperature, total power or fixed ends.
+The **Spacing and interfaces** tab accepts [version 2 recipe fields](manual-subdivision.md#version-2-recipes)
+as JSON. Leave a field empty to use its default. The tab lists other object
+IDs for explicit interfaces. Select the parent object to choose the owner
+when a node belongs to two objects.
 Check the section area for a line and thickness for a surface before applying.
 
 Select a generated object or node to edit its [subdivision](manual-subdivision.md).

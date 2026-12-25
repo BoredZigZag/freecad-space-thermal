@@ -105,6 +105,20 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(self.store.snapshot()['revision'],1)
         self.assertEqual(sum(e['kind']=='node' for e in self.store.snapshot()['entities']),14)
 
+    def test_curved_subdivision_replay(self):
+        from fcst_app import subdivision as fd
+        r=fd.recipe('disk',[0,1,.1],[2,4],spacing=[[0,.25,1],None],
+                    numbering=dict(submodel='Ring',start=10,order=[1,0]),
+                    incident=[dict(source='environment',face='surface',bounds=[[0,1],[0,1]],power_W=12)])
+        args=self.base|dict(recipe=r)
+        view=self.gateway.call('subdivision_preview',args)
+        self.assertEqual(view,fd.preview(self.store,r,0))
+        self.assertEqual(view['points'][1]['number'],14)
+        self.assertAlmostEqual(sum(x['power_W'] for x in view['incident_map']),12)
+        edit=args|dict(idempotency_key='curved')
+        result=self.gateway.call('subdivision_apply',edit)
+        self.assertEqual(result,self.gateway.call('subdivision_apply',edit))
+
     def test_preview_apply_replay_undo_and_scope(self):
         entity=deepcopy(next(e for e in fixture()['entities'] if e['kind']=='node'));entity['label']='Synthetic node'
         changes=dict(upsert=[entity],delete=[])

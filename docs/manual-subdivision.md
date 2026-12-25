@@ -61,6 +61,100 @@ Bricks take X, Y and Z. A lumped body takes volume and a lumped shell
 takes area and thickness, both with empty counts. For a lumped Cartesian
 primitive use one centered node on each active axis.
 
+## Version 2 recipes
+
+WP-16.2 adds five analytical primitives, unequal spacing, display numbers,
+surface loads and object interfaces. Use **Add thermal primitive…** to create
+curved objects in the workbench. Existing CAD capture still recognizes
+Cartesian geometry and otherwise offers lumping. All methods use SI units.
+The version 1 recipe and saved network remain readable.
+
+| Kind | `lengths_m` | Order of counts and spacing |
+|---|---|---|
+| `cylinder_shell` | radius, length, thickness | azimuth, Z |
+| `cylinder` | inner radius, outer radius, length | radius, azimuth, Z |
+| `disk` | inner radius, outer radius, thickness | radius, azimuth |
+| `cone` | base radius, slant length, thickness | azimuth, distance from apex |
+| `sphere` | radius, thickness | latitude, longitude |
+
+Use zero inner radius to fill a disk or cylinder. The cone must have positive
+height. Shells use midsurface area times thickness, with no through-thickness
+gradient. The sphere runs south to north. Azimuth starts on local +X and
+increases toward +Y around +Z. Set `sweep_deg` in (0, 360] with a minimum
+of 1e-9 degrees. Preview bounds follow the count order in metres and radians.
+Positions are Cartesian in metres. The spacing tab lists cell widths by axis. Edge placement at zero radius, the apex or
+either pole is rejected. Use centered placement there.
+
+Supply `spacing` as an array with one entry per axis. Use `null` for uniform
+spacing. Explicit entries run from 0 to 1 with adjacent cuts at least 1e-12
+apart. Centered entries are boundaries. Open edge entries are locations.
+A periodic edge list ends with an extra 1 for closure. For example,
+`[0,0.1,0.5,1]` puts three edge locations at 0°, 36° and 180°.
+An edge count is at least two. The 256-node limit applies to the product.
+The version 2 recipe limit is 16 KiB. Transport and transaction budgets apply.
+
+```python
+from fcst_app.subdivision import recipe
+
+tube = recipe("cylinder", [1, 3, 2], [3, 4, 1], conductivity=4,
+              spacing=[[0, 0.1, 0.4, 1], None, None], ends_K=[300, 400],
+              numbering={"submodel": "Tube", "start": 10, "order": [1, 0, 2]})
+```
+
+The fastest changing index is azimuth. The twelve physical nodes use Tube.10
+through Tube.21. Renumbering preserves node UUIDs. The two radial reservoirs
+are separate. Expected magnitude of steady heat flow is 100 × 16π / ln(3) W.
+For annuli the code integrates radial resistance as ln(r₂/r₁)/(k L Δθ),
+including both boundary distances. It integrates the cone's slant resistance
+using its linear change of radius. Other links use the face area divided by
+the local distance, with angular arc lengths at the node radius. This is a
+finite-volume approximation for constant isotropic materials. Check refinement
+for large angular cells and steep gradients. Prescribed ends on curved objects
+are limited to annuli with positive inner radius.
+
+### Interfaces and applied power
+
+```python
+left = recipe("plate", [1, 2, 0.1], [2, 1], spacing=[[0, 0.25, 1], None],
+              incident=[{"source": "surface", "face": "surface",
+                         "bounds": [[0, 1], [0, 1]], "power_W": 12}])
+right = recipe("plate", [1, 2, 0.1], [2, 3], origin_m=[1, 0, 0],
+               interfaces=[{"mode": "contact", "side": "min",
+                            "peer": left["object_id"], "h_W_m2K": 80}])
+```
+
+Apply the left object first. Its load is split into 3 W and 9 W. The right
+object declares its X minimum against the left object's X maximum. Declare
+each interface once. This profile supports full opposing X faces of rods,
+plates and bricks of like kind with the same rotation and matching transverse
+extents. For coaxial disks or cylinders use min and max for inner and outer
+radii. Match the interface radius, angular sweep, frame and thickness or
+axial span. Angular overlaps wrap across the seam. For each overlapping
+area A the Cartesian link uses
+G = A / (d₁/k₁ + 1/h + d₂/k₂). Distances run from each node to the face.
+On cylindrical interfaces replace each distance by r_face × |ln(r_node/r_face)|
+to integrate the radial half resistance.
+Use `"mode": "share"` and omit `h_W_m2K` to merge matching edge grids
+with equal initial temperatures. Each owner contributes storage and loads
+once. Neither object can have prescribed ends. Editing either grid rebuilds
+the links. Incompatible sharing blocks the edit. Resolutions and IDs appear
+in the preview. At most 16 declarations per recipe and 2048 contact links
+per project are supported.
+
+Each of up to 16 incident patches specifies a source (`surface`, `radiation`
+or `environment`) and either total `power_W` or absorbed `flux_W_m2`. Bounds
+are two normalized intervals along the face axes in count order. Use
+`surface` for plates, disks and shells, `top` or `bottom` for cylinder and
+brick ends along Z, or `inner` and `outer` for cylindrical walls. The preview
+returns the overlapping areas, weights, target IDs and watts in `incident_map`.
+The static network uses these watts once per patch, in addition to any volume
+power. Assign a WP-12 patch's internal and environmental watts separately.
+For WP-17, `fcst_app.subdivision_maps.map_history(view, index, rows, "solar_W")`
+projects an assigned footprint's loading history onto the preview grid without
+changing the worker's time intervals. Use a zero static patch for this mapping.
+These transfers require explicit footprints. They do not infer visibility or
+automatically run a coupled radiation solve on the manual network.
+
 ## Design across WP-16.1 through WP-16.3
 
 The following describes the full target. WP-16.2 adds curved geometries,

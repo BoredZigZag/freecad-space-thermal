@@ -293,18 +293,23 @@ class Session:
             self.subdivisions={}
             regions={}
             positions={}
+            from fcst_contracts import loads
+            grids={e['id']:loads(self.read_artifact(e['artifact']['path']))
+                   for e in model['entities'] if fd.is_grid(e)}
+            _,views=fd.assemble(grids)
             for entity in sorted(model['entities'],key=lambda e: 0 if e['kind']=='geometry' else 1):
                 obj = self.objects[entity['id']]
                 if entity['kind'] == 'geometry':
                     if fd.is_grid(entity):
-                        from fcst_contracts import loads
-                        recipe=loads(self.read_artifact(entity['artifact']['path']))
-                        generated,view=fd.generate(recipe)
-                        self.subdivisions.update({e['id']:recipe for e in generated})
+                        recipe,view=views[entity['id']]
+                        self.subdivisions[entity['id']]=recipe
+                        owned=[]
                         for key,shape,position in shapes(recipe,view):
-                            regions[key]=shape
+                            self.subdivisions.setdefault(key,recipe)
+                            owned.append(shape)
+                            regions[key]=Part.makeCompound([regions[key],shape]) if key in regions else shape
                             positions[key]=position
-                        obj.Shape=Part.makeCompound([regions[p['id']] for p in view['points']])
+                        obj.Shape=Part.makeCompound(owned)
                         obj.ViewObject.Visibility=False
                         obj.FCSTAttachmentState='thermal subdivision'
                         continue

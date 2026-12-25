@@ -151,6 +151,8 @@ def check(folder,wait,passed,worker):
     passed('WP16-CAD-COMMAND')
     check_subdivision(folder,wait,worker)
     passed('SUB-1c')
+    check_curves(folder)
+    passed('SUB-2-host')
 
 
 def check_subdivision(folder,wait,worker):
@@ -218,3 +220,45 @@ def check_subdivision(folder,wait,worker):
     session.close()
     App.closeDocument(session.doc.Name)
     App.closeDocument(doc.Name)
+
+
+def check_curves(folder):
+    import FreeCAD as App
+    import math
+    from fcst_app import subdivision as fd
+    from fcst_host.controller import Session
+    from fcst_host.subdivision import open_dialog, shapes
+    from PySide6 import QtWidgets
+
+    from fcst_host import workbench
+    workbench.show(Session.create(folder/'curve-project'))
+    dialog=open_dialog(new=True)
+    dialog.kind.setCurrentText('disk')
+    for row,length,count in zip(dialog.axes,[.1,.4,.01],[2,4,1]):
+        row[1].setValue(length)
+        row[2].setValue(count)
+    dialog.fields['spacing'].setText('[[0,0,1],null]')
+    assert not dialog.ok.isEnabled()
+    dialog.fields['spacing'].setText('[[0,0.25,1],null]')
+    dialog.fields['numbering'].setText('{"submodel":"Disk","start":41,"order":[1,0]}')
+    QtWidgets.QApplication.processEvents()
+    view=dialog.preview.view
+    assert '0.075, 0.225' in dialog.widths.toPlainText() and 'rad' in dialog.widths.toPlainText()
+    assert view and view['points'][1]['number']==45 and len(view['links'])==12,dialog.status.text()
+    dialog.ok.click()
+    session=dialog.session
+    assert session and view['object_id'] in session.subdivisions,dialog.status.text()
+    assert abs(session.objects[view['object_id']].Shape.Area-150000*math.pi)<1e-6
+    session.save(folder/'curves.FCStd',folder/'curves.fcst')
+    session.close()
+    App.closeDocument(session.doc.Name)
+    session=Session.open(folder/'curves.fcst',folder/'curves-reopen')
+    assert session.objects[view['points'][1]['id']].FCSTData.find('Disk.45')>=0
+    session.close()
+    App.closeDocument(session.doc.Name)
+    for kind,dims,counts in [('sphere',[1,.01],[2,4]),('cone',[1,2,.01],[4,2]),
+                             ('cylinder_shell',[1,2,.01],[4,2]),('cylinder',[0,1,2],[2,4,1])]:
+        r=fd.recipe(kind,dims,counts)
+        view=fd.generate(r)[1]
+        regions=list(shapes(r,view))
+        assert len(regions)==8 and all(shape.isValid() for _,shape,_ in regions)

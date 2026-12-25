@@ -44,6 +44,12 @@ fixture code, acceptance registers and bounded verdicts. Run the subdivision
 unit and MCP checks, SUB-1a/b in the native spatial driver and SUB-1c in the
 installed host. Keep captured shapes and generated recipe bytes local.
 
+For WP-16.2 run SUB-2a and SUB-2b, SUB-2-host, the subdivision and MCP
+tests and the native radiation and environment transfers. Scan exact grid,
+mapping, UI, fixture and policy sources, candidate-bound verdicts, timings,
+commit metadata, board changes and PR prose. Keep raw incident histories,
+geometry, node IDs, host files, solver requests and logs local.
+
 WP-16 extends the publication-privacy boundary to exact spatial solver/adapters,
 versioned input/manifest schemas, synthetic primitive generators and bounded
 candidate/source/worker-bound reports. Its executable codec/staleness/evidence
@@ -1220,6 +1226,14 @@ existing WP-12 radiation and WP-17 environmental mapping interfaces.
    spherical grids with periodic closure and explicit singularity checks.
 2. Add numbering and explicit sharing. Conserve storage and heat transfer
    at unequal interfaces and update incident-load maps after refinement.
+
+**In progress.** [Version 2 recipes](../docs/manual-subdivision.md#version-2-recipes)
+cover five curved primitives, normalized spacing, display numbering and
+mapped incident patches. Like Cartesian primitives support shared edge
+planes and unequal X contacts. Coaxial disks and cylinders support radial interfaces. The native spatial driver owns SUB-2a/b,
+the installed host owns SUB-2-host and the radiation driver checks transfer
+of native patch powers and motion histories. WP-19 reviews both Windows
+reports against the candidate, source, criteria and worker hashes.
 
 **Exit** requires SUB-2a and SUB-2b. Verify curved geometry and resistance
 independently, including refinement, seam and pole cases, shared ownership,

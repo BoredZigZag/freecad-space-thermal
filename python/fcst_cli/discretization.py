@@ -35,7 +35,7 @@ def _execute(args):
         from fcst_app.store import ProjectStore
         from fcst_app.persistence import Package, read_bounded
         from fcst_host.review import new_model
-        r = loads(read_bounded(args.recipe, 4096))
+        r = loads(read_bounded(args.recipe, 16384))
         package = Package.open(args.project) if args.project else Package.create(new_model())
         with ProjectStore.create(':memory:', package=package) as store:
             view = subdivision.preview(store, r, args.expected_revision)
