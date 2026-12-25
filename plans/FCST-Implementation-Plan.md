@@ -1189,10 +1189,12 @@ WP-13, WP-14 and the completed WP-16 profile. All three subdivision steps
 target native v1 at Q1. Their common contract and acceptance cases are in
 [Manual thermal subdivision](../docs/manual-subdivision.md).
 
-**In progress.** The first implementation uses version 1 recipes and the
-existing network solver. It supports up to 256 physical nodes per object,
+**Complete.** [PR #54](https://github.com/BoredZigZag/freecad-space-thermal/pull/54)
+added version 1 recipes that use the existing network solver.
+The implementation supports up to 256 physical nodes per object,
 uniform centered or edge placement and whole-object lumping. The
-[evidence register](evidence/WP-16.1.json) tracks the two Windows builds.
+[evidence register](evidence/WP-16.1.json) records the tested commit,
+worker identities and report hashes for both Windows builds.
 
 1. Version the per-object recipe and preview/apply operations. Add lumped,
    manual and automatic FEM choices. Default new supported primitives to
@@ -1203,9 +1205,10 @@ uniform centered or edge placement and whole-object lumping. The
 3. Connect preview, assignment review, undo, display and solve to the same
    operations in FreeCAD, CLI, Python and MCP. Persist the recipe and maps.
 
-**Exit** requires SUB-1a through SUB-1c on both Windows configurations.
-Check exact counts, positions, power and thermal response, including invalid
-edits and portable replay. Preserve WP-16's original completion evidence.
+**Exit met.** SUB-1a through SUB-1c passed on Windows Debug and Release in
+[run 51811323571](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51811323571).
+The checks cover counts, positions, power, thermal response, invalid edits and
+portable replay. WP-19 retains responsibility for native Q1 release qualification.
 
 ### Step 16.2 — WP-16.2: curved primitives and nonuniform node spacing
 

@@ -1,32 +1,122 @@
 {
   "work_package": "WP-16.1",
-  "status": "in_progress",
+  "status": "complete",
   "scope": "Uniform Cartesian thermal node counts and lumped objects in native projects",
   "contract": "docs/manual-subdivision.md",
   "checks": [
     {
       "id": "SUB-1a",
       "driver": "tools/check_discretization.py",
-      "required_presets": ["windows-debug", "windows-release"],
-      "status": "pending",
-      "scope": "Single-node heating and four-node rod with two explicit reservoirs"
+      "required_presets": [
+        "windows-debug",
+        "windows-release"
+      ],
+      "status": "passed",
+      "scope": "Single-node heating and four-node rod with two explicit reservoirs",
+      "report": "discretization.json"
     },
     {
       "id": "SUB-1b",
       "driver": "tools/check_discretization.py",
-      "required_presets": ["windows-debug", "windows-release"],
-      "status": "pending",
-      "scope": "Centered and edge plate and brick networks, steady gradients and transient refinement"
+      "required_presets": [
+        "windows-debug",
+        "windows-release"
+      ],
+      "status": "passed",
+      "scope": "Centered and edge plate and brick networks, steady gradients and transient refinement",
+      "report": "discretization.json"
     },
     {
       "id": "SUB-1c",
       "driver": "tools/check_host.py",
-      "required_presets": ["windows-debug", "windows-release"],
-      "status": "pending",
+      "required_presets": [
+        "windows-debug",
+        "windows-release"
+      ],
+      "status": "passed",
       "scope": "Installed FreeCAD selection, preview, cancel, commit, result mapping, reopen, edit and undo",
-      "related": ["tests/test_subdivision.py", "tests/test_mcp.py", "tools/check_mcp.py"]
+      "related": [
+        "tests/test_subdivision.py",
+        "tests/test_mcp.py",
+        "tools/check_mcp.py"
+      ],
+      "report": "host.json"
     }
   ],
-  "blockers": ["Review both Windows candidate reports and reconcile issue 50 before recording completion."],
-  "publication": "TST-021 limits public evidence to synthetic sources, approved metadata, bounded verdicts and scalar timing summaries."
+  "blockers": [],
+  "publication": "TST-021 limits public evidence to synthetic sources, approved metadata, bounded verdicts and scalar timing summaries.",
+  "requirements": [
+    "UX-009"
+  ],
+  "implementation_pr": 54,
+  "tested_candidate": "7e5224ffe0f5c11008cd78bef8c92732097fdcef",
+  "merge_commit": "4a462c47df101410177452cef985bb9803658181",
+  "github_run": "https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51811323571",
+  "execution_mode": "fcst_native",
+  "configurations": {
+    "windows-debug": {
+      "artifact": "foundation-windows-debug",
+      "artifact_id": 17859556035,
+      "worker_sha256": "1a5179940396ad112c440e9c253037077526f0643f038c9810ea61effece13da",
+      "report_sha256": {
+        "discretization.json": "7da2d67fc2cd2db656e494f8845c7868eb1aaa606a141000013400d997e58d7e",
+        "host.json": "d7c1eb93982f65fc0874a806a1605e45c2f82f25ee1127d8c3ea9b7759da727c",
+        "mcp.json": "f28580a16e55e21260d154781c99c58bf444f207b4dfa87ba4c3a13d02ea54f8",
+        "verification.json": "20ebf434c66f3249156f6ed9ceb52d03271a58e1c4642fd5ade37262aded540b"
+      },
+      "passed_cases": {
+        "spatial": 28,
+        "host": 27,
+        "mcp": 23,
+        "verification": 471
+      }
+    },
+    "windows-release": {
+      "artifact": "foundation-windows-release",
+      "artifact_id": 17858742366,
+      "worker_sha256": "f4a83d6bc27412f766c5321d69481f5dd8862e349fbf67f935598c61e99b8307",
+      "report_sha256": {
+        "discretization.json": "e49e2f5f28338ec0c13a92eeb6b3d92b3ea24a63aecc11b23441ba72b4242904",
+        "host.json": "ac1a0ba1d8bde3d8ddc97e9d684b4510357594596d79a93ac31caa639254f2f9",
+        "mcp.json": "9729c9dd45702e7a17ab6bd76d46c5e98e699e8a7040dadaefb81ca45c295d41",
+        "verification.json": "accd769fc51f6344676987d5deed808f7c460f11e8c575030bdb2914e21f1f58"
+      },
+      "passed_cases": {
+        "spatial": 28,
+        "host": 27,
+        "mcp": 23,
+        "verification": 471
+      }
+    }
+  },
+  "unit_evidence": {
+    "artifact": "foundation-units/unit-tests.json",
+    "artifact_id": 17859100027,
+    "report_sha256": "3540126840f349bd8053b21396d82b1eeaf8bd4c676f0fd5bb003ec7b500def6",
+    "passed_cases": 445,
+    "cases": [
+      "test_mcp.MCPTests.test_subdivision_preview_apply_and_authority",
+      "test_subdivision.SubdivisionTests.test_atomic_edit_replay_undo_and_independent_objects",
+      "test_subdivision.SubdivisionTests.test_centers_edges_and_local_axes",
+      "test_subdivision.SubdivisionTests.test_cli_preview_apply_and_package_tamper",
+      "test_subdivision.SubdivisionTests.test_invalid_and_orphaned_assignments_fail_without_side_effects"
+    ]
+  },
+  "foundation_gate": {
+    "artifact": "foundation-handoff/handoff.json",
+    "artifact_id": 17858783032,
+    "report_sha256": "1d6e08ed4a552f430f19642f4ff9aa7949a5dacf35cd82017ee16865e975d0fe",
+    "status": "passed"
+  },
+  "acceptance_sha256": {
+    "ci/discretization-acceptance.json": "6343cb73e2a3b31d2ed479c0be69f467d39cd1167d9f383f8573886666b084b8",
+    "ci/host-acceptance.json": "d58733ade82a1bfea476c93d469b2e198df474022b4dece5a7302aad70c92029",
+    "ci/mcp-acceptance.json": "81f4b33f656735736e7e7d9c46e3a9c4ea238621787d672f59b65d31d92ded4f",
+    "ci/coverage.json": "793eb372c00fc052aa8dc447490c3f5cc2693cdb57647ee388602182f76f2d3f"
+  },
+  "follow_up": [
+    "WP-16.2 owns curved and nonuniform grids, numbering and contacts.",
+    "WP-16.3 owns irregular partitions and mixed FEM assemblies.",
+    "WP-19 owns native Q1 release qualification."
+  ]
 }

@@ -1,6 +1,7 @@
 # Manual thermal subdivision
 
-**WP-16.1 is in progress for native v1, Q1.** The [workbench](freecad-workbench.md),
+**[WP-16.1 is complete](../plans/evidence/WP-16.1.json)** for lumped and
+uniform Cartesian objects. The [workbench](freecad-workbench.md),
 CLI and MCP share one service for authoring thermal networks. The
 [WP-16 spatial profile](discretization.md) remains available.
 [Implementation steps](../plans/FCST-Implementation-Plan.md#step-161--wp-161-manual-node-counts-for-lumped-and-cartesian-objects)
