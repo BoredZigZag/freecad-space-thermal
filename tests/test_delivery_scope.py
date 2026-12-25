@@ -20,6 +20,24 @@ class DeliveryScopeTests(unittest.TestCase):
         self.args = [read("plans/delivery-scope.json"), packages, read("plans/evidence/WP-01.json"),
                      read("inventory/gaps.json"), read("CMakePresets.json"), read("ci/host-profile.json")]
 
+    def test_subdivision_requires_ordered_native_handoff_before_release(self):
+        self.assertEqual(validate_scope(*self.args), [])
+        for package, predecessor in (("WP-16.1", "WP-16"), ("WP-16.2", "WP-16.1"), ("WP-16.3", "WP-16.2")):
+            self.assertEqual(package_from_title(package + ": Manual subdivision"), package)
+            changed = copy.deepcopy(self.args)
+            row = next(row for row in changed[1] if row["id"] == package)
+            row["completion_gate"] = "Q2"
+            self.assertIn("subdivision_handoff_missing_or_misordered", validate_scope(*changed))
+            for consumer, dependency in ((package, predecessor), ("WP-19", package)):
+                with self.subTest(consumer=consumer, dependency=dependency):
+                    changed = copy.deepcopy(self.args)
+                    row = next(row for row in changed[1] if row["id"] == consumer)
+                    dependencies = row["depends_on"].split(";")
+                    dependencies.remove(dependency)
+                    row["depends_on"] = ";".join(dependencies)
+                    self.assertIn("subdivision_handoff_missing_or_misordered", validate_scope(*changed))
+        self.assertIsNone(package_from_title("WP-16.4: Unapproved"))
+
     def test_deferred_platform_cannot_enter_active_scope(self):
         self.assertEqual(validate_scope(*self.args), [])
         for platform in ["Linux", "macOS"]:

@@ -1,8 +1,8 @@
 # FreeCAD Space Thermal: implementation and build plan
 
-Plan revision 1.9, 28 November 2026. Based on specification FCST-SYS-SPEC-001 revision 0.9 as amended. v1 work packages close on native evidence. v2 interoperability qualification closes after v1.
+Plan revision 1.10, manual subdivision amendment. Based on specification FCST-SYS-SPEC-001 revision 0.9 as amended. v1 work packages close on native evidence. v2 interoperability qualification closes after v1.
 
-This is an implementation plan, not evidence of implemented physics or file compatibility. The workspace contains the specification, 121 registered requirements, 12 proposed compatibility profiles, three draft JSON schemas and two schema examples. WP-02 now adds a native worker/application skeleton, local/CI verification and publication-privacy preflight; it implements no thermal solving or file compatibility. [WP-02 evidence](evidence/WP-02.json) records completed foundation acceptance and remaining Q0/product obligations. The specification remains the design baseline; the automated-test requirements below add delivery obligations without relaxing its acceptance criteria.
+This is an implementation plan, not evidence of implemented physics or file compatibility. The workspace contains the specification, 124 registered requirements, 12 proposed compatibility profiles, three draft JSON schemas and two schema examples. WP-02 now adds a native worker/application skeleton, local/CI verification and publication-privacy preflight; it implements no thermal solving or file compatibility. [WP-02 evidence](evidence/WP-02.json) records completed foundation acceptance and remaining Q0/product obligations. The specification remains the design baseline; the automated-test requirements below add delivery obligations without relaxing its acceptance criteria.
 
 The [delivery scope](delivery-scope.json) is Windows-only for Q0/P0/Q1/Q2. The incomplete product is **v0.x**. **v1** requires completion of the current native Windows scope. **v2** carries Thermal Desktop/SINDA, ESATAN-TMS, STEP-TAS thermal exchange and other in-scope thermal software interoperability because required engineering source documents are unavailable. WP-01 is complete at the acquired baseline and its outstanding qualification gaps apply to v2. macOS and Linux are optional [stretch goals](stretch-goals.md). FCST is a FreeCAD add-on/workbench with a standalone engine.
 
@@ -31,6 +31,14 @@ bounded case verdicts, scalar timings and GitHub prose. Keep full campaign
 manifests, observations, requests, results and rendered reports local.
 
 ## 1. Boundaries and decisions to establish first
+
+For WP-16.1 through WP-16.3, TST-021 covers the exact plan, requirement
+tables, validation changes, GitHub issue and Project fields, PR prose and
+scalar timing summaries. Run `python tools/check_planning.py` and the delivery
+scope tests before staging. Run `tools/publication_preflight.py` on staged
+bytes, the outgoing revision with identities and each final posting payload.
+Use synthetic fixtures for SUB-1 through SUB-3. Keep CAD originals, node
+maps, generated models and raw test reports in local storage.
 
 WP-16 extends the publication-privacy boundary to exact spatial solver/adapters,
 versioned input/manifest schemas, synthetic primitive generators and bounded
@@ -1160,6 +1168,59 @@ face-change/refinement invalidation and pre-solve diagnostics for unsupported
 elements. Pass in both Windows configurations on the same candidate. WP-19
 consumes the native evidence and runs FEM-REUSE-006 using the release assets.
 
+### Step 16.1 — WP-16.1: manual node counts for lumped and Cartesian objects
+
+[Issue #50](https://github.com/BoredZigZag/freecad-space-thermal/issues/50)
+tracks UX-009. The thermal discretization lead builds on WP-05, WP-11,
+WP-13, WP-14 and the completed WP-16 profile. All three subdivision steps
+target native v1 at Q1. Their common contract and acceptance cases are in
+[Manual thermal subdivision](../docs/manual-subdivision.md).
+
+1. Version the per-object recipe and preview/apply operations. Add lumped,
+   manual and automatic FEM choices. Default new supported primitives to
+   manual and retain the saved mode on reopen.
+2. Generate uniform centered and edge nodes for rods, rectangles and bricks.
+   Extract native storage and link calculations while preserving adapter
+   regressions. Keep legacy CLI and FE behavior stable.
+3. Connect preview, assignment review, undo, display and solve to the same
+   operations in FreeCAD, CLI, Python and MCP. Persist the recipe and maps.
+
+**Exit** requires SUB-1a through SUB-1c on both Windows configurations.
+Check exact counts, positions, power and thermal response, including invalid
+edits and portable replay. Preserve WP-16's original completion evidence.
+
+### Step 16.2 — WP-16.2: curved primitives and nonuniform node spacing
+
+[Issue #51](https://github.com/BoredZigZag/freecad-space-thermal/issues/51)
+tracks PHY-009. The thermal discretization lead uses WP-16.1 and the
+existing WP-12 radiation and WP-17 environmental mapping interfaces.
+
+1. Add normalized spacing lists and native cylindrical, disk, conical and
+   spherical grids with periodic closure and explicit singularity checks.
+2. Add numbering and explicit sharing. Conserve storage and heat transfer
+   at unequal interfaces and update incident-load maps after refinement.
+
+**Exit** requires SUB-2a and SUB-2b. Verify curved geometry and resistance
+independently, including refinement, seam and pole cases, shared ownership,
+unequal contacts, incident energy and rejection of bad spacing or numbering.
+
+### Step 16.3 — WP-16.3: manual CAD regions and mixed thermal models
+
+[Issue #52](https://github.com/BoredZigZag/freecad-space-thermal/issues/52)
+tracks DAT-015. The FreeCAD host lead combines WP-16.2 with WP-18 campaign
+and reporting interfaces.
+
+1. Make face groups and partitioned solid volumes editable, check full
+   coverage and require explicit reassignment on ambiguous CAD changes.
+2. Assemble lumped, manual and FE regions in one native solve. Bind
+   interface maps, selection, result history and campaign replay to revisions.
+
+**Exit** requires SUB-3a and SUB-3b. Verify partition integrity, heat rate,
+storage and power, offline recovery and stale-result rejection in the mixed
+assembly. Deliver candidate-bound evidence to WP-19. The numbered steps
+group related work. WP-17 and WP-18 supply existing interfaces and retain
+their original prerequisites.
+
 ### Step 17 — WP-17: implement environments, motion and campaign events
 
 The [native environment engine](../docs/environment-engine.md) implements the
@@ -1205,7 +1266,7 @@ artifact tamper rejection. Both Foundation thermal stages require the case.
 
 ### Step 19 — WP-19: qualify native Q1 and prepare the v1 release
 
-1. Run native Q1 suites on frozen configuration profiles for v1. Consume candidate-bound evidence from the native feature packages.
+1. Run native Q1 suites on frozen configuration profiles for v1. Consume candidate-bound evidence from the native feature packages. Extend the release driver to require SUB-1a through SUB-3b from WP-16.1, WP-16.2 and WP-16.3 in both Windows builds. Reject missing, stale or substituted cases.
 2. Run a native-only environment without vendor solvers/FreeCAD/Python for the engine suite, and separate host/API/MCP parity environments. Record actual loaded backend/build dependencies.
 3. Profile large models. Test 100,000-node inspection within 5 s after load, UI/cancellation acknowledgement within 1 s, and the 100,000-node/1,000,000-link steady sparse benchmark within 60 s/16 GiB on the frozen reference hardware. Record raw timings/memory and any explicit performance disposition separately from physics correctness.
 4. Publish million-facet radiation scaling/error curves; do not invent a throughput threshold before measurement. Verify query paging, streaming and bounded memory.
@@ -1425,7 +1486,7 @@ Evidence for cached unchanged tests can be reused only if the declared test-inpu
 | Product line | Required automated evidence |
 |---|---|
 | v0.x development | Q0 foundation evidence and the experimental native WP-15 P0 slice as implemented. Keep each candidate's evidence tied to its actual coverage. |
-| v1 native release | Native Q0 and P0, all native Q1 requirements and applicable automated tests, and WP-20 advanced native physics/logic at Q2. Include owned-engine correctness, native authoring and persistence, host/CLI/API/MCP parity, clean offline Windows installation and rollback, frozen performance qualification, security, and TST-021 publication clearance. |
+| v1 native release | Native Q0 and P0, all native Q1 requirements and applicable automated tests, and WP-20 advanced native physics/logic at Q2. Include WP-16.1 through WP-16.3 subdivision evidence, owned-engine correctness, native authoring and persistence, host/CLI/API/MCP parity, clean offline Windows installation and rollback, frozen performance qualification, security, and TST-021 publication clearance. |
 | v2 interoperability release | Require a passed v1 release and rerun applicable v1 regressions. Complete WP-08, WP-09, WP-10 and WP-21. Include both ecosystems' synthetic fixtures, paired Q1 profiles, STEP-TAS datasets, changed-model source round trips, both cross-tool directions, remaining Q2 legacy profiles and advanced source comparisons, and TST-021 publication clearance. |
 
 All compatibility profiles and their required qualification evidence belong
@@ -1444,6 +1505,7 @@ Before a release is declared, the driver generates a coverage table for every cl
 
 Assign named owners for numerical/physics, geometry/radiation, host/API/MCP, and automation/release. v2 also needs TD and ESA interoperability owners with equal qualification priority. The test/release owner builds shared runners and gate reporting. Feature engineers own their fixtures and tests.
 
+- The new v1 dependency chain runs from WP-16 through WP-16.1, WP-16.2 and WP-16.3 to WP-19. WP-17 and WP-18 feed the last two subdivision steps respectively.
 - v1 depends on contracts, independent oracles and backend decisions, then durable snapshots/jobs, owned network and radiation, FD/FE, environments, campaigns, advanced native physics and unattended Windows qualification. FreeCAD and MCP join the native path at P0 and Q1.
 - v2 additionally depends on engineering source documents, authorized fixtures, schemas and vendor reference access, followed by paired extraction/re-export, controlled-edit round trips, both exchange directions and remaining legacy profiles.
 

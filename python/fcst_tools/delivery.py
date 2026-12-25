@@ -3,7 +3,8 @@
 import re
 
 
-COMMITTED_WORK_PACKAGES = frozenset({f"WP-{i:02d}" for i in range(1, 22)} | {"WP-05.5"})
+SUBDIVISION_PACKAGES = ("WP-16.1", "WP-16.2", "WP-16.3")
+COMMITTED_WORK_PACKAGES = frozenset({f"WP-{i:02d}" for i in range(1, 22)} | {"WP-05.5", *SUBDIVISION_PACKAGES})
 V2_ONLY_WORK_PACKAGES = frozenset({"WP-08", "WP-09", "WP-10", "WP-21"})
 V2_ONLY_REQUIREMENTS = frozenset({"VNV-003", "VNV-004", "VNV-009", "VNV-012", "TST-007", "TST-018"})
 SHARED_REQUIREMENTS = frozenset({"INT-001", "RAD-005", "RAD-010", "TST-014", "TST-015", "VNV-001", "VNV-011", "VNV-013"})
@@ -112,6 +113,16 @@ def validate_scope(scope, packages, evidence, gaps, presets, host):
             or any("WP-05.5" not in by_id.get(consumer, {}).get("depends_on", "").split(";")
                    for consumer in ("WP-06", "WP-07", "WP-13", "WP-16"))):
         errors.append("foundation_handoff_missing_or_misordered")
+    release_dependencies = by_id.get("WP-19", {}).get("depends_on", "").split(";")
+    predecessor = "WP-16"
+    for package_id in SUBDIVISION_PACKAGES:
+        package = by_id.get(package_id, {})
+        if (package.get("first_delivery") != "Q1" or package.get("completion_gate") != "Q1"
+                or predecessor not in package.get("depends_on", "").split(";")
+                or package_id not in release_dependencies):
+            errors.append("subdivision_handoff_missing_or_misordered")
+            break
+        predecessor = package_id
     expected = {p: {"stretch_goal": "SG-PLATFORMS", "status": "uncommitted"} for p in ["Linux", "macOS"]}
     if scope.get("deferred_platforms") != expected:
         errors.append("missing_deferred_platform_disposition")

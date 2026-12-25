@@ -42,6 +42,7 @@
     "test_delivery_scope.DeliveryScopeTests.test_interoperability_is_deferred_without_blocking_v1",
     "test_delivery_scope.DeliveryScopeTests.test_inventory_closure_cannot_claim_qualification_or_lose_gap_owner",
     "test_delivery_scope.DeliveryScopeTests.test_stretch_goals_cannot_become_work_packages_or_release_gates",
+    "test_delivery_scope.DeliveryScopeTests.test_subdivision_requires_ordered_native_handoff_before_release",
     "test_discretization.DiscretizationTests.test_all_families_have_closed_identities_positive_mass_and_independent_volume",
     "test_discretization.DiscretizationTests.test_canonical_payload_is_bounded_exact_and_rejects_corruption",
     "test_discretization.DiscretizationTests.test_cli_prepares_new_files_and_cannot_overwrite_existing_inputs",

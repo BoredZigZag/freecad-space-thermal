@@ -7,6 +7,7 @@
 | Document | FCST-SYS-SPEC-001 |
 | Revision | 0.9 — independent TD and ESATAN import and export |
 | Release-scope amendment | 2026-11-27 — v0.x development, v1 native completion, v2 interoperability |
+| Native design amendment | Per-object thermal subdivision, UX-009, PHY-009 and DAT-015, planned for v1 |
 | Prepared | 2026-10-27 |
 | Product name | FreeCAD Space Thermal (FCST), working name |
 | User decisions | Open-source add-on and independently maintained C++ engine; Python integration; existing solvers may be starting points; local-first; equal priority for Thermal Desktop and ESATAN-TMS; NASA/ESA refers to existing-tool file compatibility |
@@ -224,6 +225,7 @@ The supplied manifest schema is a draft contract for package identity and artifa
 | DAT-012 | Native model and results schemas shall be public, versioned, and independently readable without the FreeCAD add-on. | I/T: schema fixtures validate using a separate reader. | P | Q1 |
 | DAT-013 | Canonical transaction ownership, host dirty/reconciliation state, undo, semantic hashes, and coordinated package/host recovery shall follow the defined persistence contract. | T: direct host edits, failed synchronization, undo, and interrupted dual-file saves cannot produce a false clean revision. | P | Q1 |
 | DAT-014 | Run metadata shall identify execution mode, actual engine build/hash, dependency/adopted-code provenance, and separate conversion-adapter identity. | T/I: fcst_native, prototype_external, reference_external, and fallback_external runs remain distinguishable; only fcst_native can close owned-engine gates. | User P | Q1 |
+| DAT-015 | Analysts shall partition arbitrary CAD objects into explicit thermal regions and combine lumped, manual and FEM objects with revision-bound mappings in one native model. | D/T: solve and reopen a mixed assembly, conserve storage and loads, reject gaps and overlaps and block stale assignments after topology changes. | P | Q1 |
 
 ## 6. Physics and numerical requirements
 
@@ -245,6 +247,7 @@ Here `dH_i/dT_i = C_i(T_i)`; temperatures are absolute; conductive signs and bou
 | PHY-006 | Nonlinear and transient solvers shall publish tolerances, residuals, convergence state, rejected steps, and termination cause. | T: singular, disconnected, and nonconvergent problems never return a success status. | P | Q1 |
 | PHY-007 | Closed-system conservation and open-system boundary-power balances shall be reported per step and over the run. | T: analytic energy tests and explicit imbalance diagnostics. | P | Q1 |
 | PHY-008 | Parameter sweeps, sensitivity, and uncertainty campaigns shall record distributions, correlations, bounds, seeds, and all sampled inputs. | T: deterministic replay and independent calculation of selected sensitivities. | P | Q1 |
+| PHY-009 | Manual subdivision shall support unequal spacing and curved primitives with conservative storage, internal conductance, explicit shared nodes and contacts across unequal grids. | T/A: verify analytic areas and volumes, seam and pole handling, annular resistance, unique numbering and equal and opposite interface powers under refinement. | P | Q1 |
 
 ### 6.2 Radiation and environments
 
@@ -344,6 +347,15 @@ There is no independent requirement to implement a fixed set of full STEP-TAS co
 
 ## 8. Analyst workflow and results
 
+The [manual subdivision design](../docs/manual-subdivision.md) defines the
+count, placement and mapping rules for the native v1 amendment. A count is
+a physical node count along a local axis. A 4 by 3 plate has 12 nodes before
+explicit sharing. Show prescribed auxiliary reservoirs separately. Existing
+FE mesh-size settings and interval-based CLI calls keep their meanings.
+For arbitrary CAD, require an explicit partition for multiple lumped nodes.
+A mode change requires preview and a revision-checked transaction. Reject
+unsupported geometry, unresolved mappings and invalid counts before commit.
+
 The UI shall make thermal identity, assignment validity, and solver status inspectable. A familiar CAD interaction is useful but does not replace thermal model review.
 
 | ID | Requirement | Verification / acceptance | Basis | Gate |
@@ -356,6 +368,7 @@ The UI shall make thermal identity, assignment validity, and solver status inspe
 | UX-006 | Reports shall include assumptions, provenance, conversion losses, convergence, uncertainty, configured limits, defects, and model limitations. | I/T: every plot/table traces to a run and immutable model revision. | P | Q1 |
 | UX-007 | User-defined allowable temperatures and margins shall be editable, versioned inputs. | T: changing a configured limit updates affected result checks. | P | Q1 |
 | UX-008 | Import/mesh/radiation/solve/correlation/export jobs shall expose progress, cancellation, diagnostics, and recoverable completion state. | T: cancel, restart, disconnect, and resume scenarios. | P | Q1 |
+| UX-009 | The workbench and shared operations shall offer lumped, manual and automatic FEM modes per object, defaulting to manual counts on supported new primitives with a preview of actual thermal nodes. | D/T: author a single lump, rod, 4 by 3 plate and 4 by 3 by 2 brick, verify counts and positions, undo, save, reopen and solve. | P | Q1 |
 
 ## 9. Application API and MCP automation
 
