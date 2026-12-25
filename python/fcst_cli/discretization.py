@@ -10,6 +10,13 @@ from fcst_app.persistence import encode, reject, PersistenceError
 
 
 def parsers(commands):
+    for action in ('preview', 'apply'):
+        grid = commands.add_parser('subdivision-' + action)
+        grid.add_argument('recipe', type=Path)
+        grid.add_argument('--project', type=Path, help='Existing network .fcst to edit')
+        grid.add_argument('--expected-revision', type=int, required=True)
+        if action == 'apply':
+            grid.add_argument('--output', type=Path, required=True)
     primitive=commands.add_parser('spatial-primitive')
     primitive.add_argument('kind',choices=('plate','brick','fd-rod'))
     primitive.add_argument('--nx',type=int,default=2);primitive.add_argument('--ny',type=int,default=2);primitive.add_argument('--nz',type=int,default=2)
@@ -23,6 +30,26 @@ def parsers(commands):
 
 
 def _execute(args):
+    if args.command.startswith('subdivision-'):
+        from fcst_app import subdivision
+        from fcst_app.store import ProjectStore
+        from fcst_app.persistence import Package, read_bounded
+        from fcst_host.review import new_model
+        r = loads(read_bounded(args.recipe, 4096))
+        package = Package.open(args.project) if args.project else Package.create(new_model())
+        with ProjectStore.create(':memory:', package=package) as store:
+            view = subdivision.preview(store, r, args.expected_revision)
+            if args.command == 'subdivision-preview':
+                return view
+            result = subdivision.apply(store, r, args.expected_revision, view['sha256']+'-'+str(args.expected_revision),
+                                       actor='local-cli')
+            raw = store.export_package().zip_bytes()
+            try:
+                with args.output.open('xb') as stream:
+                    stream.write(raw)
+            except FileExistsError:
+                reject('output_exists')
+            return result | dict(object_id=view['object_id'],physical_nodes=view['physical_nodes'])
     if args.output.exists():reject('output_exists')
     if args.command=='spatial-primitive':
         if args.kind=='plate':value=plate(args.nx,args.ny,topology=args.topology or 'tri3')
@@ -34,8 +61,15 @@ def _execute(args):
         if len(raw)>1048576:reject('spatial_input_limit')
         with args.output.open('xb') as stream:stream.write(raw)
         return dict(status='prepared',contract_version=value['contract_version'])
-    if args.input.stat().st_size>1048576:reject('spatial_input_limit')
-    value=loads(args.input.read_bytes())
+    if args.input.suffix.lower()=='.fcst':
+        from fcst_app.persistence import Package
+        from fcst_app.subdivision import is_grid
+        model=Package.open(args.input).model
+        if not any(map(is_grid,model['entities'])):reject('subdivision_recipe')
+        value=dict(contract_version='1.0.0',model=model,material_laws=[],node_storage=[])
+    else:
+        if args.input.stat().st_size>1048576:reject('spatial_input_limit')
+        value=loads(args.input.read_bytes())
     if value.get('contract_version')=='2.0.0':value=read_input(value)
     from fcst_host.review import request,DEFAULT_SETTINGS
     options={**DEFAULT_SETTINGS,'mode':args.mode,'end':args.end,'samples':args.samples}

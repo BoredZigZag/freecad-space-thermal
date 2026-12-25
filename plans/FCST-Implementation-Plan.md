@@ -39,6 +39,10 @@ scope tests before staging. Run `tools/publication_preflight.py` on staged
 bytes, the outgoing revision with identities and each final posting payload.
 Use synthetic fixtures for SUB-1 through SUB-3. Keep CAD originals, node
 maps, generated models and raw test reports in local storage.
+For WP-16.1 also scan the exact subdivision service and adapters, synthetic
+fixture code, acceptance registers and bounded verdicts. Run the subdivision
+unit and MCP checks, SUB-1a/b in the native spatial driver and SUB-1c in the
+installed host. Keep captured shapes and generated recipe bytes local.
 
 WP-16 extends the publication-privacy boundary to exact spatial solver/adapters,
 versioned input/manifest schemas, synthetic primitive generators and bounded
@@ -1184,6 +1188,11 @@ tracks UX-009. The thermal discretization lead builds on WP-05, WP-11,
 WP-13, WP-14 and the completed WP-16 profile. All three subdivision steps
 target native v1 at Q1. Their common contract and acceptance cases are in
 [Manual thermal subdivision](../docs/manual-subdivision.md).
+
+**In progress.** The first implementation uses version 1 recipes and the
+existing network solver. It supports up to 256 physical nodes per object,
+uniform centered or edge placement and whole-object lumping. The
+[evidence register](evidence/WP-16.1.json) tracks the two Windows builds.
 
 1. Version the per-object recipe and preview/apply operations. Add lumped,
    manual and automatic FEM choices. Default new supported primitives to

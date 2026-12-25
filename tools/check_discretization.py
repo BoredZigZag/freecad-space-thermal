@@ -82,6 +82,78 @@ def check(worker, report, native_build):
             by_id={r['node_id']:r for r in out['nodes']}
             for i in range(1,n+1):near(by_id[identity(f'fd-node-{i}')]['temperature_K'],300+100*(i-.5)/n)
             near(abs(by_id[identity('fd-node-0')]['boundary_power_W']),150)
+    def manual(r):
+        from fcst_app import subdivision
+        from fcst_app.store import ProjectStore
+        from fcst_host.review import new_model
+        with ProjectStore.create(':memory:',new_model()) as store:
+            view=subdivision.preview(store,r,0)
+            subdivision.apply(store,r,0,'generate')
+            return dict(contract_version='1.0.0',model=store.export_package().model,
+                        material_laws=[],node_storage=[]),view
+
+    def heat(value,end):
+        from fcst_host.review import request, DEFAULT_SETTINGS
+        flag,payload=request(value['model'],dict(DEFAULT_SETTINGS,end=end,samples=3,
+                            absolute_temperature_tolerance=1e-8,relative_temperature_tolerance=1e-9))
+        out=run(payload,flag)
+        assert all(s['valid'] for s in out['samples'])
+        return dict(zip(out['node_ids'],out['samples'][-1]['temperature_K']))
+
+    def lumped():
+        from fcst_app.subdivision import recipe
+        v,view=manual(recipe('body',[.5],[],mode='lumped',density=4,specific_heat=5,power_W=20))
+        assert view['physical_nodes']==1 and not view['links']
+        near(heat(v,3)[view['points'][0]['id']],306,1e-6)
+        rod=recipe('rod',[4,3],[4],conductivity=2,ends_K=[300,400])
+        v,view=manual(rod)
+        assert view['physical_nodes']==4 and view['reservoirs']==2
+        by_id={r['node_id']:r for r in run(v)['nodes']}
+        for i,p in enumerate(view['points'][:4]):
+            near(by_id[p['id']]['temperature_K'],312.5+25*i)
+        # Solve a saved CLI package through the same worker and compare by node ID.
+        from fcst_cli.discretization import execute, parsers
+        parser=argparse.ArgumentParser()
+        parsers(parser.add_subparsers(dest='command'))
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'rod.json'
+            path.write_text(json.dumps(rod),encoding='utf-8')
+            project=path.with_suffix('.fcst')
+            output=path.with_name('results.json')
+            execute(parser.parse_args(['subdivision-apply',str(path),'--expected-revision','0',
+                                       '--output',str(project)]))
+            result=execute(parser.parse_args(['spatial-solve',str(project),'--worker',str(worker),
+                                              '--output',str(output)]))
+            assert result['status']=='passed'
+            saved={p['node_id']:p['temperature_K'] for p in json.loads(output.read_bytes())['nodes']}
+            assert saved.keys()==by_id.keys()
+            for key,row in by_id.items():
+                near(saved[key],row['temperature_K'])
+
+    def manual_profiles():
+        from fcst_app.subdivision import recipe
+        for kind,counts,total,links in [('plate',[4,3],12,17),('brick',[4,3,2],24,46)]:
+            for placement in ('centered','edge'):
+                r=recipe(kind,[4,3,2],counts,placement=placement,density=2,specific_heat=3)
+                v,view=manual(r)
+                assert view['physical_nodes']==total and len(view['links'])==links
+                near(view['capacity_J_K'],144)
+                v,view=manual(dict(r,ends_K=[300,400]))
+                temperatures={n['node_id']:n['temperature_K'] for n in run(v)['nodes']}
+                for i,p in enumerate(view['points'][:total]):
+                    x=i%4+.5 if placement=='centered' else (i%4)*4/3
+                    near(p['position_m'][0],x)
+                    near(temperatures[p['id']],300+25*x,1e-6)
+        # Unit rod with a 1 K step at both ends. Sample the Fourier solution
+        # at the midpoint. Keep the largest grid within the worker value budget.
+        t=.1
+        exact=301-4/math.pi*sum(math.sin(k*math.pi/2)*math.exp(-k*k*math.pi**2*t)/k for k in range(1,20,2))
+        errors=[]
+        for n in (5,9,17):
+            v,view=manual(recipe('rod',[1,1],[n],conductivity=1,density=1,specific_heat=1,ends_K=[301,301]))
+            errors.append(abs(heat(v,t)[view['points'][n//2]['id']]-exact))
+        assert errors[2]<.0025 and errors[2]<errors[1]<errors[0],errors
+
     def patches():
         for topology in policy['families']:
             v=plate(2,2,topology=topology,conductivity=2) if topology in ('tri3','quad4') else brick(2,1,1,topology=topology,conductivity=2)
@@ -384,7 +456,7 @@ def check(worker, report, native_build):
     cases.update({'temperature-tensor-law':tensor_law,'spatial-transient-heating':spatial_heating,
                   'mixed-material-storage':mixed_storage,'td-material-mesh':td_mesh,
                   'td-brick-face-power':td_face_power,'td-cartesian-fd-network':td_fd_network,
-                  'td-saved-linear-elements':td_fe_mesh})
+                  'td-saved-linear-elements':td_fe_mesh,'SUB-1a':lumped,'SUB-1b':manual_profiles})
     for name,fn in cases.items():
         started=time.monotonic()
         try:fn();status='passed'

@@ -41,7 +41,7 @@ def spec(name, args, result, required=None, *, edit=False):
     return dict(name=name, description='FCST '+name.replace('_',' '),
         inputSchema=bundle(obj(args, required)),outputSchema=bundle(result),
         annotations=dict(readOnlyHint=not edit, destructiveHint=edit,
-                         idempotentHint=not edit or name in {'changes_apply','changes_undo','solve_submit','jobs_cancel',
+                         idempotentHint=not edit or name in {'changes_apply','changes_undo','subdivision_apply','solve_submit','jobs_cancel',
                              'nodes_create','conductors_create','materials_assign','optics_assign','loads_assign','cases_create'},
                          openWorldHint=False))
 
@@ -76,6 +76,24 @@ add('changes_preview',BOUND|dict(changes=CHANGES),obj(dict(plan_id=UUID,plan_has
 add('changes_apply',BOUND|KEY|dict(changes=CHANGES,plan_id=UUID,plan_hash=TEXT),CHANGE_RESULT,
     list(BOUND)+list(KEY)+['changes'],edit=True)
 add('changes_undo',BOUND|KEY|dict(revision=REV),CHANGE_RESULT,edit=True)
+NUMBER = dict(type='number')
+def vector(size):
+    return dict(type='array', items=NUMBER, minItems=size, maxItems=size)
+
+RECIPE = obj(dict(version=dict(const=1), object_id=UUID,
+    kind=dict(enum=['rod','plate','brick','body','shell']), mode=dict(enum=['manual','lumped']),
+    placement=dict(enum=['centered','edge']), counts=dict(type='array',maxItems=3,
+    items=dict(type='integer',minimum=1,maximum=256)), lengths_m=dict(type='array',items=NUMBER,maxItems=3),
+    origin_m=vector(3), rotation=dict(type='array',items=vector(3),minItems=3,maxItems=3),
+    density=NUMBER,specific_heat=NUMBER,conductivity=NUMBER,temperature_K=NUMBER,power_W=NUMBER,
+    ends_K=dict(anyOf=[vector(2),dict(type='null')]),source_hash=dict(type='string',maxLength=64)))
+add('subdivision_preview',BOUND|dict(recipe=RECIPE),obj(dict(
+    object_id=UUID,sha256=TEXT,physical_nodes=REV,reservoirs=REV,project_nodes=REV,
+    volume_m3=NUMBER,capacity_J_K=NUMBER,power_W=NUMBER,
+    points=dict(type='array',items=obj(dict(id=UUID,position_m=vector(3),
+        bounds_m=dict(type='array',items=vector(2)),local_m=dict(type='array',items=NUMBER)))),
+    links=dict(type='array',items=vector(2)))))
+add('subdivision_apply',BOUND|KEY|dict(recipe=RECIPE),CHANGE_RESULT,edit=True)
 for name,kind in [('nodes_create','node'),('conductors_create','conductor'),('materials_assign','material'),
                   ('optics_assign','optics'),('loads_assign','load'),('cases_create','case')]:
     add(name,BOUND|KEY|dict(entity={'$ref':'#/$defs/'+kind}),CHANGE_RESULT,edit=True)

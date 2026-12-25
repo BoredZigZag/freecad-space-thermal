@@ -359,6 +359,9 @@ class ReviewPanel(QtWidgets.QDockWidget):
             iterator+=1
 
     def edit_selected(self):
+        if self.selected in self.session.subdivisions:
+            from .subdivision import open_dialog
+            return open_dialog()
         entity=next((e for e in self.session.store.snapshot()['entities'] if e['id']==self.selected),None)
         if entity:
             dialog=EntityEditor(self.session,entity,self); dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose); dialog.show()

@@ -33,7 +33,9 @@
     "td-material-mesh",
     "td-brick-face-power",
     "td-cartesian-fd-network",
-    "td-saved-linear-elements"
+    "td-saved-linear-elements",
+    "SUB-1a",
+    "SUB-1b"
   ],
   "criteria": {
     "patch_absolute": 1e-09,

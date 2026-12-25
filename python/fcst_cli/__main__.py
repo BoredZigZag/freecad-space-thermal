@@ -52,7 +52,7 @@ def main() -> int:
             if args.command.startswith("campaign-"):
                 from .campaign import execute
                 result = execute(args)
-            elif args.command.startswith('spatial-'):
+            elif args.command.startswith(('spatial-', 'subdivision-')):
                 from .discretization import execute
                 result=execute(args)
             elif args.command.startswith('esatan-'):
