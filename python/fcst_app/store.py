@@ -233,13 +233,16 @@ class ProjectStore:
         with self.transaction():
             state = self.state()
             self._revision(state, state['model']['project_id'], expected_revision)
-            artifact = (artifact_id, role, path, bytes(data), [])
-            package = Package.create(state['model'], [*self._artifacts(), artifact], state=state,
-                                     **self._package_metadata())
-            self.db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?)',
-                            (artifact_id, role, path, encode([]), bytes(data)))
-            self.db.execute('UPDATE package_manifest SET data=? WHERE id=1', (encode(package.manifest),))
+            self._insert_artifact(state, artifact_id, role, path, data)
         return artifact_id
+
+    def _insert_artifact(self, state, artifact_id, role, path, data):
+        artifact = (artifact_id, role, path, bytes(data), [])
+        package = Package.create(state['model'], [*self._artifacts(), artifact], state=state,
+                                 **self._package_metadata())
+        self.db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?)',
+                        (artifact_id, role, path, encode([]), bytes(data)))
+        self.db.execute('UPDATE package_manifest SET data=? WHERE id=1', (encode(package.manifest),))
 
     @staticmethod
     def _authorize(actor, scopes, operation):
@@ -250,6 +253,10 @@ class ProjectStore:
 
     @staticmethod
     def _payload(operation, payload):
+        if operation == "subdivision.apply":
+            from .subdivision import validate
+            validate(payload)
+            return loads(encode(payload))
         if operation in {"changes.apply", "entity.create"}:
             if not isinstance(payload, dict) or set(payload) != {"upsert", "delete"}:
                 reject("invalid_changes")
@@ -308,6 +315,8 @@ class ProjectStore:
 
     def preview(self, actor, scopes, project_id, expected_revision, payload, *, operation="changes.apply", ttl=300):
         self._authorize(actor, scopes, operation)
+        if operation == "subdivision.apply":
+            reject("unsupported_operation")
         payload = self._payload(operation, payload)
         if not 0 < ttl <= 3600:
             reject("plan_expiry")
@@ -404,7 +413,22 @@ class ProjectStore:
                         or plan["scopes"] != sorted(set(scopes))):
                     reject("invalid_plan")
             before = state["model"]
-            after = self._edit(state, operation, payload)
+            if operation == "subdivision.apply":
+                from .subdivision import prepare, PREFIX
+                files = {a[2]: a[3] for a in self._artifacts()}
+                changes, view = prepare(before, files, payload)
+                path = PREFIX + view['sha256'] + '.json'
+                if path not in files:
+                    aid = str(uuid.uuid5(uuid.UUID(project_id), path))
+                    self._insert_artifact(state, aid, "evidence", path, encode(payload))
+                after = self._edit(state, "changes.apply", self._payload("changes.apply", changes))
+            else:
+                if operation == "changes.apply":
+                    from .subdivision import is_grid
+                    touched = set(payload["delete"]) | {e["id"] for e in payload["upsert"]}
+                    if any(e["id"] in touched and is_grid(e) for e in before["entities"]):
+                        reject("subdivision_assignment")
+                after = self._edit(state, operation, payload)
             self._validate_artifacts(after)
             old = {e["id"]: e for e in before["entities"]}
             new = {e["id"]: e for e in after["entities"]}

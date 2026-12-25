@@ -288,9 +288,26 @@ class Session:
             from fcst_contracts import normalize
             frames={e['id']:normalize(e) for e in model['entities'] if e['kind']=='frame'}
             local_shapes={}
+            from fcst_app import subdivision as fd
+            from .subdivision import shapes
+            self.subdivisions={}
+            regions={}
+            positions={}
             for entity in sorted(model['entities'],key=lambda e: 0 if e['kind']=='geometry' else 1):
                 obj = self.objects[entity['id']]
                 if entity['kind'] == 'geometry':
+                    if fd.is_grid(entity):
+                        from fcst_contracts import loads
+                        recipe=loads(self.read_artifact(entity['artifact']['path']))
+                        generated,view=fd.generate(recipe)
+                        self.subdivisions.update({e['id']:recipe for e in generated})
+                        for key,shape,position in shapes(recipe,view):
+                            regions[key]=shape
+                            positions[key]=position
+                        obj.Shape=Part.makeCompound([regions[p['id']] for p in view['points']])
+                        obj.ViewObject.Visibility=False
+                        obj.FCSTAttachmentState='thermal subdivision'
+                        continue
                     ref = entity['artifact']
                     raw = next(a[3] for a in self.store._artifacts() if a[2] == ref['path'])
                     shape = Part.Shape(); shape.importBrepFromString(raw.decode('utf-8'))
@@ -319,7 +336,11 @@ class Session:
             # Abstract network layout is display-only; it is never exported as CAD.
             for index, node in enumerate(nodes):
                 obj = self.objects[node['id']]
-                obj.Shape = Part.makeSphere(3, App.Vector((index % 8)*30, (index//8)*30, 0))
+                if node['id'] in regions:
+                    obj.Shape=regions[node['id']]
+                    obj.FCSTAttachmentState='subdivision'
+                else:
+                    obj.Shape = Part.makeSphere(3, App.Vector((index % 8)*30, (index//8)*30, 0))
                 obj.ViewObject.ShapeColor = (.32,.65,.72)
             for entity in (e for e in model['entities'] if e['kind']=='facet'):
                 obj = self.objects[entity['id']]
@@ -333,7 +354,8 @@ class Session:
                     obj.Shape = Part.Shape()
             for entity in model['entities']:
                 if entity['kind'] == 'conductor':
-                    a, b = (self.objects[entity[k]].Shape.BoundBox.Center for k in ('from_node_id', 'to_node_id'))
+                    a, b = (positions[entity[k]] if entity[k] in positions else self.objects[entity[k]].Shape.BoundBox.Center
+                            for k in ('from_node_id', 'to_node_id'))
                     if (a-b).Length > 0:
                         obj = self.objects[entity['id']]
                         obj.Shape = Part.makeLine(a, b)
@@ -372,6 +394,19 @@ class Session:
         self.store.mark_host_dirty()
         revision = self.store.snapshot()['revision'] if expected_revision is None else expected_revision
         outcome = review.change(self.store, entity, expected_revision=revision)
+        return self._project_edit(outcome)
+
+    def subdivide(self, recipe, expected_revision):
+        from fcst_app import subdivision
+        assert_thread()
+        if self.diverged or self.root.FCSTModelHash != semantic_hash(self.store.snapshot()):
+            reject('host_reconciliation_required')
+        if self.thermal_input is not None:
+            reject('subdivision_mixed_profile')
+        outcome = subdivision.apply(self.store, recipe, expected_revision, str(uuid.uuid4()))
+        return self._project_edit(outcome)
+
+    def _project_edit(self, outcome):
         self.undo_revisions.append(outcome['revision'])
         self.clear_display()
         with self.projection():

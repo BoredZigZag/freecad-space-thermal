@@ -1,12 +1,70 @@
 # Manual thermal subdivision
 
-**Planned for native v1, Q1.** [WP-16](discretization.md) remains the
-implemented baseline. The following design adds object-level authoring to the
-[workbench](freecad-workbench.md) and the shared application service.
+**WP-16.1 is in progress for native v1, Q1.** The [workbench](freecad-workbench.md),
+CLI and MCP share one service for authoring thermal networks. The
+[WP-16 spatial profile](discretization.md) remains available.
 [Implementation steps](../plans/FCST-Implementation-Plan.md#step-161--wp-161-manual-node-counts-for-lumped-and-cartesian-objects)
 cover UX-009, PHY-009 and DAT-015.
 
-## What the analyst controls
+## Available in WP-16.1
+
+Choose **Thermal subdivision…** for a selected straight edge, rectangular
+surface or box aligned with its own local axes. You can also create these
+primitives without CAD. Irregular bodies and shells support one lump at
+the centroid. Capture saves measurements, a placement and a shape signature.
+It does not embed the source CAD or follow later CAD changes. A change
+during preview requires a new capture.
+
+Use uniform centered or edge placement with up to 256 physical nodes per
+object. Project, transaction and transport limits still apply. Each recipe
+uses constant material properties in SI units. Power is distributed by
+volume. Optional fixed X ends add two separate reservoirs for a centered
+grid. Edge placement fixes the outer node planes directly and requires at
+least three X nodes and zero applied power when both ends are prescribed.
+Prescribed nodes have zero dynamic capacity in the network. Use centered
+placement to retain the full material capacity with fixed ends.
+Other face conditions, shared nodes and curved spacing are outside this step.
+
+### Reproducible plate example
+
+With the project Python packages on the module path, write a version 1 recipe
+for a 400 × 300 × 2 mm plate at 300 K with fixed X ends.
+
+```python
+from pathlib import Path
+from fcst_app.persistence import encode
+from fcst_app.subdivision import recipe
+
+plate = recipe("plate", [0.4, 0.3, 0.002], [4, 3], ends_K=[300, 400])
+Path("plate.json").write_bytes(encode(plate))
+```
+
+```text
+python -m fcst_cli subdivision-preview plate.json --expected-revision 0
+python -m fcst_cli subdivision-apply plate.json --expected-revision 0 --output plate.fcst
+python -m fcst_cli spatial-solve plate.fcst --worker fcst-worker.exe --mode steady --output temperatures.json
+```
+
+Expect twelve physical nodes, two reservoirs and 583.2 J/K of heat capacity.
+The first row reads 312.5, 337.5, 362.5 and 387.5 K. For an edit retain
+the recipe's object ID, change the
+counts, add `--project plate.fcst`, use revision 1 and specify a fresh output
+path. Use the same recipe with MCP `subdivision_preview` and
+`subdivision_apply` on an authorized project. Apply requires an idempotency
+key. Save and reopen validate the recipe against its generated entities.
+Changing a grid with external node assignments requires resolving those
+assignments first.
+
+For rods supply length and section area. Plates take X, Y and thickness.
+Bricks take X, Y and Z. A lumped body takes volume and a lumped shell
+takes area and thickness, both with empty counts. For a lumped Cartesian
+primitive use one centered node on each active axis.
+
+## Design across WP-16.1 through WP-16.3
+
+The following describes the full target. WP-16.2 adds curved geometries,
+nonuniform spacing, numbering and interface transfers. WP-16.3 adds region
+partitioning and mixed manual and FEM assemblies.
 
 Select an object and open **Subdivision**. For a new rectangular plate, choose
 **Manual**, **Centered**, **X = 4** and **Y = 3**. The preview displays the

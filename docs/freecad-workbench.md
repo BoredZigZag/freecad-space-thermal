@@ -46,14 +46,20 @@ retain separate identities. Surface normals, material axes and heat-flux vectors
 are available with supported canonical spatial fields. Contact/conductor links
 and geometry-free nodes use an explicitly abstract network layout.
 
-## Planned Subdivision tab
+## Thermal subdivision
 
-WP-16.1 through WP-16.3 add [per-object node controls](manual-subdivision.md).
-The planned preview shows local directions, centered or edge placement,
-spacing, the physical count and any shared or boundary nodes. Changing
-counts highlights affected assignments before Apply. Cancel leaves the
-saved object unchanged. The existing **Mesh selected CAD thermal model**
-command continues to use maximum mesh size for automatic FEM.
+Open **Thermal subdivision…** with a single CAD object selected, or use
+**Add thermal primitive…** to start a new rod, plate or brick. Set the
+counts along the local axes. Check the boundaries, links, physical count,
+reservoir count and heat capacity in the preview. Use **Material and loads**
+to set material properties, initial temperature, total power or fixed ends.
+Check the section area for a line and thickness for a surface before applying.
+
+Select a generated object or node to edit its [subdivision](manual-subdivision.md).
+Cancel discards the preview. Apply records one undoable revision. If a change
+would remove an externally referenced node, resolve that assignment first.
+For CAD with faces, **Automatic FEM** opens the existing Gmsh settings.
+Combining those meshes with manual objects is planned for WP-16.3.
 
 ## Solving and reviewing
 

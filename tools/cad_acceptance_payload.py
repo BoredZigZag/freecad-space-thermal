@@ -149,3 +149,72 @@ def check(folder,wait,passed,worker):
     created=workbench.current();assert len(created.thermal_input['spatial']['contacts']) == 1
     created.close();App.closeDocument(created.doc.Name);App.closeDocument(doc.Name)
     passed('WP16-CAD-COMMAND')
+    check_subdivision(folder,wait,worker)
+    passed('SUB-1c')
+
+
+def check_subdivision(folder,wait,worker):
+    import FreeCAD as App
+    import FreeCADGui as Gui
+    import Part
+    from PySide6 import QtWidgets
+    from fcst_host import workbench
+    from fcst_host.controller import Session
+    from fcst_host.subdivision import from_shape,open_dialog
+    from fcst_host.widgets import NativeJob
+    assert from_shape(Part.makePlane(400,300))['kind']=='plate'
+    assert from_shape(Part.makeCylinder(20,60))['mode']=='lumped'
+    assert from_shape(Part.makeLine(App.Vector(),App.Vector(0,0,100)))['kind']=='rod'
+    doc=App.newDocument('SubdivisionSource')
+    body=doc.addObject('PartDesign::Feature','Block')
+    body.Shape=Part.makeBox(400,300,200)
+    body.Placement=App.Placement(App.Vector(100,200,300),App.Rotation(App.Vector(0,0,1),90))
+    doc.recompute()
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(body)
+    dialog=open_dialog()
+    assert dialog.kind.currentText()=='brick' and dialog.mode.currentText()=='Manual'
+    for row,count in zip(dialog.axes,[4,3,2]):
+        row[2].setValue(count)
+    assert dialog.preview.view['physical_nodes']==24 and len(dialog.preview.view['links'])==46
+    dialog.ends.setChecked(True)
+    assert dialog.preview.view['reservoirs']==2
+    QtWidgets.QApplication.processEvents()
+    dialog.ok.click()
+    session=dialog.session
+    assert session is not None,dialog.status.text()
+    key=dialog.base['object_id']
+    assert session.subdivisions[key]['counts']==[4,3,2]
+    node=dialog.preview.view['points'][0]['id']
+    assert (session.objects[node].Shape.CenterOfMass-App.Vector(50,250,350)).Length<1e-6
+    session.options['mode']='steady'
+    job=NativeJob(session,worker)
+    session.job=job
+    job.start()
+    wait(lambda:job.state not in ('queued','running'))
+    assert job.state=='succeeded' and session.result is not None
+    session.show_sample(0,node)
+    index=session.result['node_ids'].index(node)
+    assert abs(session.result['samples'][0]['temperature_K'][index]-312.5)<1e-6
+    session.save(folder/'manual.FCStd',folder/'manual.fcst')
+    session.close()
+    App.closeDocument(session.doc.Name)
+    session=Session.open(folder/'manual.fcst',folder/'manual-reopen')
+    panel=workbench.show(session)
+    panel.select_entity(node)
+    assert session.result is not None
+    dialog=open_dialog()
+    assert dialog.editing and dialog.preview.view['physical_nodes']==24
+    dialog.axes[0][2].setValue(5)
+    assert dialog.preview.view['physical_nodes']==30
+    dialog.reject()
+    assert session.store.snapshot()['revision']==1 and session.result is not None
+    dialog=open_dialog()
+    dialog.axes[0][2].setValue(5)
+    dialog.ok.click()
+    assert session.result is None and session.subdivisions[key]['counts']==[5,3,2]
+    session.undo()
+    assert session.subdivisions[key]['counts']==[4,3,2]
+    session.close()
+    App.closeDocument(session.doc.Name)
+    App.closeDocument(doc.Name)

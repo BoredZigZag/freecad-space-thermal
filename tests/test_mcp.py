@@ -90,6 +90,21 @@ class MCPTests(unittest.TestCase):
         with self.assertRaisesRegex(PersistenceError,'invalid_arguments'):
             self.gateway.call('nodes_create',self.base|dict(idempotency_key='bad',entity=entity))
 
+    def test_subdivision_preview_apply_and_authority(self):
+        from fcst_app import subdivision as fd
+        recipe=fd.recipe('plate',[1,2,.1],[4,3])
+        args=self.base|dict(recipe=recipe)
+        self.assertEqual(self.gateway.call('subdivision_preview',args),fd.preview(self.store,recipe,0))
+        self.assertEqual(self.store.snapshot()['revision'],0)
+        edit=args|dict(idempotency_key='manual')
+        readonly=Gateway(self.store,replace(self.policy,allow_edits=False))
+        with self.assertRaisesRegex(PersistenceError,'authorization_required'):
+            readonly.call('subdivision_apply',edit)
+        result=self.gateway.call('subdivision_apply',edit)
+        self.assertEqual(self.gateway.call('subdivision_apply',edit),result)
+        self.assertEqual(self.store.snapshot()['revision'],1)
+        self.assertEqual(sum(e['kind']=='node' for e in self.store.snapshot()['entities']),14)
+
     def test_preview_apply_replay_undo_and_scope(self):
         entity=deepcopy(next(e for e in fixture()['entities'] if e['kind']=='node'));entity['label']='Synthetic node'
         changes=dict(upsert=[entity],delete=[])

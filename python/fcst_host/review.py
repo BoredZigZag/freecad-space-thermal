@@ -121,7 +121,8 @@ def request(model, options, case_id=None, thermal_input=None, *, read_mesh=None,
         if not case_id or mode != 'transient' or thermal_input is not None or read_mesh is None:
             reject('radiation_case_unsupported')
     elif case_id:
-        if any(e['kind'] in {'geometry','face','mesh','facet','element'} for e in model['entities']):
+        from fcst_app.subdivision import is_grid
+        if any(e['kind'] in {'geometry','face','mesh','facet','element'} and not is_grid(e) for e in model['entities']):
             reject('environment_callback_required')
         environment_power={case['environment_id']:[0.0 for e in model['entities'] if e['kind']=='node']}
     if mode=='steady':

@@ -59,7 +59,7 @@ class Gateway:
             if name not in TOOLS: reject('unsupported_operation')
             checked(TOOLS[name]['inputSchema'],args)
             if 'project_id' in args and args['project_id']!=self.policy.project_id: reject('wrong_project')
-            if 'expected_revision' in args and name not in {'changes_apply','changes_undo','solve_submit'}:
+            if 'expected_revision' in args and name not in {'changes_apply','changes_undo','subdivision_apply','solve_submit'}:
                 if args['expected_revision']!=before: reject('stale_revision')
             if TOOLS[name]['annotations']['destructiveHint'] and not self.policy.allow_edits: reject('authorization_required')
             result=self.execute(name,deepcopy(args))
@@ -126,6 +126,12 @@ class Gateway:
             return dict(schema=TOOLS[a['name']])
         if name=='projects_list': return dict(projects=[self.summary()])
         if name=='project_inspect': return self.summary()
+        if name in ('subdivision_preview', 'subdivision_apply'):
+            from fcst_app import subdivision
+            if name == 'subdivision_preview':
+                return subdivision.preview(self.store, a['recipe'], a['expected_revision'])
+            return subdivision.apply(self.store, a['recipe'], a['expected_revision'],
+                                     a['idempotency_key'], actor=actor)
         if name=='objects_query':
             items=sorted((e for e in m['entities'] if 'kind' not in a or e['kind']==a['kind']),key=lambda e:e['id'])
             offset,limit=int(a.get('offset',0)),int(a.get('limit',64))

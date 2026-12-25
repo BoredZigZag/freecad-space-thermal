@@ -1,0 +1,32 @@
+{
+  "work_package": "WP-16.1",
+  "status": "in_progress",
+  "scope": "Uniform Cartesian thermal node counts and lumped objects in native projects",
+  "contract": "docs/manual-subdivision.md",
+  "checks": [
+    {
+      "id": "SUB-1a",
+      "driver": "tools/check_discretization.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Single-node heating and four-node rod with two explicit reservoirs"
+    },
+    {
+      "id": "SUB-1b",
+      "driver": "tools/check_discretization.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Centered and edge plate and brick networks, steady gradients and transient refinement"
+    },
+    {
+      "id": "SUB-1c",
+      "driver": "tools/check_host.py",
+      "required_presets": ["windows-debug", "windows-release"],
+      "status": "pending",
+      "scope": "Installed FreeCAD selection, preview, cancel, commit, result mapping, reopen, edit and undo",
+      "related": ["tests/test_subdivision.py", "tests/test_mcp.py", "tools/check_mcp.py"]
+    }
+  ],
+  "blockers": ["Review both Windows candidate reports and reconcile issue 50 before recording completion."],
+  "publication": "TST-021 limits public evidence to synthetic sources, approved metadata, bounded verdicts and scalar timing summaries."
+}

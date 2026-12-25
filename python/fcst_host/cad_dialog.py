@@ -8,7 +8,7 @@ from fcst_app.persistence import reject
 from fcst_contracts import loads
 
 
-def open_selected():
+def open_selected(part=None):
     import FreeCADGui as Gui
     from PySide6 import QtCore,QtWidgets
     from .cad_mesher import CadMesher
@@ -16,7 +16,7 @@ def open_selected():
     from .widgets import diagnostic
     from .workbench import show
     from fcst_app.cad_mesh import prepare
-    selected=Gui.Selection.getSelection()
+    selected=Gui.Selection.getSelection() if part is None else [part]
     if len(selected)!=1 or not hasattr(selected[0],'Shape'):reject('select_one_cad_object')
     part=selected[0];dimension=3 if part.Shape.Solids else 2
     dialog=QtWidgets.QDialog(Gui.getMainWindow());dialog.setWindowTitle('Mesh CAD thermal model')

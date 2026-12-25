@@ -2,7 +2,7 @@
 """Native Cartesian finite-difference networks from saved TD node attachments."""
 from collections import defaultdict
 from hashlib import sha256
-from itertools import product
+from fcst_app.subdivision import cartesian_cells
 import math
 
 from fcst_app.discretization import identity
@@ -32,7 +32,6 @@ def _add_body(body, grid, matched, conductivity, thickness, material_id, masses,
     centered, coordinates, nodes = matched
     widths = _widths(grid[0], coordinates, centered)
     dimensions = tuple(map(len, coordinates))
-    strides = (1, dimensions[0], dimensions[0] * dimensions[1])
     profile_dimensions = 2 if len(grid[0][2]) == 1 else 3
     if selected_face:
         marker, power, load_handle = selected_face
@@ -45,23 +44,16 @@ def _add_body(body, grid, matched, conductivity, thickness, material_id, masses,
         face_area = positive(math.prod(grid[0][axis][-1] for axis in range(profile_dimensions) if axis != face_axis))
         face_index = dimensions[face_axis]-1 if maximum else 0
 
-    for k, j, i in product(*(range(n) for n in reversed(dimensions))):
-        indices = (i, j, k)
-        index = sum(v*s for v, s in zip(indices, strides))
+    cross_scale = thickness if profile_dimensions == 2 else 1.0
+    grid_cells = cartesian_cells(coordinates[:profile_dimensions], widths[:profile_dimensions], cross_scale)
+    for index, indices, local, volume, neighbors in grid_cells:
         ref, _ = nodes[index]
-        local = [widths[axis][indices[axis]] for axis in range(profile_dimensions)]
-        cross_scale = thickness if profile_dimensions == 2 else 1.0
-        volume = positive(math.prod(local) * cross_scale)
-        masses[ref][material_id].append(volume)
-        for axis in range(profile_dimensions):
-            if indices[axis] + 1 == dimensions[axis]:
-                continue
-            other, _ = nodes[index + strides[axis]]
-            area = cross_scale * math.prod(width for j, width in enumerate(local) if j != axis)
-            distance = coordinates[axis][indices[axis]+1] - coordinates[axis][indices[axis]]
+        masses[ref][material_id].append(positive(volume))
+        for neighbor, axis, ratio in neighbors:
+            other, _ = nodes[neighbor]
             pair = tuple(sorted((ref, other)))
-            links[pair].append(positive(conductivity[axis] * (area / distance)))
-        if selected_face and indices[face_axis] == face_index:
+            links[pair].append(positive(conductivity[axis] * ratio))
+        if selected_face and (profile_dimensions == 2 or indices[face_axis] == face_index):
             weight = math.prod(width for j, width in enumerate(local) if j != face_axis) / face_area
             loads[(load_handle, body, ref)] = power * weight
 
