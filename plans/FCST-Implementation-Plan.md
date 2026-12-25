@@ -1233,17 +1233,19 @@ existing WP-12 radiation and WP-17 environmental mapping interfaces.
 2. Add numbering and explicit sharing. Conserve storage and heat transfer
    at unequal interfaces and update incident-load maps after refinement.
 
-**In progress.** [Version 2 recipes](../docs/manual-subdivision.md#version-2-recipes)
+**Complete.** [Version 2 recipes](../docs/manual-subdivision.md#version-2-recipes)
 cover five curved primitives, normalized spacing, display numbering and
 mapped incident patches. Like Cartesian primitives support shared edge
-planes and unequal X contacts. Coaxial disks and cylinders support radial interfaces. The native spatial driver owns SUB-2a/b,
-the installed host owns SUB-2-host and the radiation driver checks transfer
-of native patch powers and motion histories. WP-19 reviews both Windows
-reports against the candidate, source, criteria and worker hashes.
+planes and unequal X contacts. Coaxial disks and cylinders support radial
+interfaces. [PR #56](https://github.com/BoredZigZag/freecad-space-thermal/pull/56)
+delivered these changes together with WP-16.3.
 
-**Exit** requires SUB-2a and SUB-2b. Verify curved geometry and resistance
-independently, including refinement, seam and pole cases, shared ownership,
-unequal contacts, incident energy and rejection of bad spacing or numbering.
+**Exit met.** SUB-2a, SUB-2b and SUB-2-host passed on Windows Debug and
+Release in [run 51848200209](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51848200209).
+The [evidence register](evidence/WP-16.2.json) identifies the reports for
+curved geometry, resistance, refinement, seams, poles, shared ownership,
+unequal contacts, spacing and numbering. The radiation suite checked the
+transfer of patch powers and motion histories.
 
 ### Step 16.3 — WP-16.3: manual CAD regions and mixed thermal models
 
@@ -1256,16 +1258,16 @@ and reporting interfaces.
 2. Assemble lumped, manual and FE regions in one native solve. Bind
    interface maps, selection, result history and campaign replay to revisions.
 
-**In progress.** [Thermal assemblies](../docs/thermal-assemblies.md) use
+**Complete.** [Thermal assemblies](../docs/thermal-assemblies.md) use
 checked CAD captures, one prepared conduction assignment and explicit
-weighted links. The [evidence register](evidence/WP-16.3.json) tracks both
-Windows configurations for PR 56. WP-19 owns native release qualification.
+weighted links. The [evidence register](evidence/WP-16.3.json) records the
+tested commit, workers and report hashes for [PR #56](https://github.com/BoredZigZag/freecad-space-thermal/pull/56).
 
-**Exit** requires SUB-3a and SUB-3b. Verify partition integrity, heat rate,
-storage and power, offline recovery and stale-result rejection in the mixed
-assembly. Deliver candidate-bound evidence to WP-19. The numbered steps
-group related work. WP-17 and WP-18 supply existing interfaces and retain
-their original prerequisites.
+**Exit met.** SUB-3a, SUB-3b and SUB-3-host passed on Windows Debug and
+Release in [run 51848200209](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51848200209).
+The checks cover partition integrity, heat rate, storage and power,
+selection, offline replay and stale-result rejection. WP-19 owns native
+release qualification. WP-17 and WP-18 retain their original prerequisites.
 
 ### Step 17 — WP-17: implement environments, motion and campaign events
 

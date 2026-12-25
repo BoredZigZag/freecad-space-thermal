@@ -9,7 +9,7 @@ for **v2** because the engineering source documents needed to qualify it are
 unavailable. The [implementation plan](plans/FCST-Implementation-Plan.md#5-release-checklists-executed-by-the-gate-driver)
 defines the evidence required for each release.
 
-### Manual node counts · in development for v1
+### Manual node counts for v1
 
 Open **Thermal subdivision…** to preview Cartesian and curved primitives.
 Set counts and optional unequal spacing on each axis. A 4 × 3 plate has twelve nodes.
@@ -19,8 +19,8 @@ Gmsh mesh size. See [examples and current limits](docs/manual-subdivision.md).
 | Work package | Scope |
 |---|---|
 | [WP-16.1](https://github.com/BoredZigZag/freecad-space-thermal/issues/50) | [Complete](plans/evidence/WP-16.1.json) for lumping, rods, plates, bricks, preview and editable counts |
-| [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | In progress for curved shapes, unequal spacing, numbering and contacts |
-| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | In progress for [CAD regions and mixed manual and FEM assemblies](docs/thermal-assemblies.md) |
+| [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | [Complete](plans/evidence/WP-16.2.json) for curved shapes, unequal spacing, numbering and contacts |
+| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | [Complete](plans/evidence/WP-16.3.json) for [CAD regions and mixed manual and FEM assemblies](docs/thermal-assemblies.md) |
 
 ### Existing native support
 
