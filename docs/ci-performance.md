@@ -1120,3 +1120,19 @@ registers measured medians of 14.74 µs before and 27.70 µs after the amendment
 registers. The regression test runs in the existing unit suite. The amendment
 changes product release prerequisites while retaining the configured stage
 order, timing baseline, acceptance cases and criteria.
+
+## Public workflow checks
+
+[Foundation run 51850061806](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51850061806)
+used cold caches. From first job start through the gate, unit tests took
+119 s, Windows Debug 672 s, the gate 25 s and gaps 4 s. Release (342 s)
+and Embree (623 s) overlapped this 820 s path. Radiation took 319.218 s
+with three Debug workers. Host acceptance took 142.703 s with two Release
+workers. Workflow lint took 0.203 s in Debug and 0.140 s in Release.
+
+The public runner checks reuse each parsed workflow within a single lint
+invocation. Seven alternating local Python pairs checked the same four
+workflow files before and after the change. Both versions passed. Median
+lint time fell from 139.17 ms (123.92–145.76) to 46.07 ms (44.12–56.44).
+This measures parsing and validation only. Hosted impact is unmeasured.
+The baseline, numerical workloads and worker counts remain unchanged.
