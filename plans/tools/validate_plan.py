@@ -207,6 +207,13 @@ def main() -> None:
             {row["work_package"]: row["issue"] for row in project}, "GitHub issue/project links differ")
     require(all(row.get("target_release") == target_release(scope, row["work_package"]) for row in project),
             "GitHub Project target releases differ from the delivery scope")
+    # Ready is a scheduling distinction within planned implementation work.
+    project_states = {"planned": {"Planned", "Ready"}, "in_progress": {"In progress"},
+                      "blocked": {"Blocked"}, "complete": {"Complete"}}
+    for item in project:
+        package_id = item["work_package"]
+        require(item.get("state") in project_states[packages[package_id]["status"]],
+                f"GitHub Project snapshot and work-package status differ: {package_id}")
 
     for path in markdown_files(ROOT):
         for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", path.read_text(encoding="utf-8")):

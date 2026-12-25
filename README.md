@@ -9,16 +9,35 @@ for **v2** because the engineering source documents needed to qualify it are
 unavailable. The [implementation plan](plans/FCST-Implementation-Plan.md#5-release-checklists-executed-by-the-gate-driver)
 defines the evidence required for each release.
 
+### Manual node counts · planned for v1
+
+The [subdivision design](docs/manual-subdivision.md) lets the analyst choose
+a single lump, manual thermal nodes or automatic FEM per object. A new
+rectangular plate will default to manual counts. Choosing 4 × 3 will give
+12 thermal nodes. The current CAD command still uses Gmsh mesh size.
+
+| Planned work | Scope |
+|---|---|
+| [WP-16.1](https://github.com/BoredZigZag/freecad-space-thermal/issues/50) | Lumping, rods, plates, bricks, preview and editable counts |
+| [WP-16.2](https://github.com/BoredZigZag/freecad-space-thermal/issues/51) | Curved shapes, unequal spacing, numbering and contacts |
+| [WP-16.3](https://github.com/BoredZigZag/freecad-space-thermal/issues/52) | Irregular CAD regions and assemblies mixing manual and FEM objects |
+
+### Existing native support
+
+The [WP-15 demonstration](docs/p0-demonstration.md) passed the experimental
+native P0 gate in Windows Debug and Release. Its [completion record](plans/evidence/WP-15.json)
+links the tested build to CLI, FreeCAD and MCP parity and recovery checks.
+
 The [native spatial profile](docs/discretization.md) adds FD rods, first-order
 shell/solid conduction, material enthalpy/tensors, explicit loads/contacts and
-bounded reduced components. Its unattended native and pinned FreeCAD checks retain
-the remaining production CAD mesher and imported Q1 qualification obligations.
+bounded reduced components. It includes a pinned Gmsh workflow for CAD.
+Imported Q1 qualification remains part of v2.
 
 **Windows first:** develop and qualify the FreeCAD add-on/workbench and standalone engine for Windows. macOS and Linux configurations are optional [stretch goals](plans/stretch-goals.md), outside the work packages and committed delivery. No modified FreeCAD distribution is required.
 
 Project development uses [the GitHub source repository](https://github.com/BoredZigZag/freecad-space-thermal), Issues/Projects, pull requests, GitHub Actions automated testing, and Releases. The [implementation plan](plans/FCST-Implementation-Plan.md) specifies required checks, scoped vendor runners, and evidence-backed release gates. The WP-02 skeleton provides C++20/CMake worker and Python package foundations with [shared local/CI verification commands](docs/development.md); solving and compatibility remain unimplemented. [WP-02 evidence](plans/evidence/WP-02.json) records completed foundation acceptance and the separate remaining Q0/product obligations. Active host and dependency packaging probes run on Windows; no production numerical backend is adopted.
 
-Track the 22 work packages in the [FCST implementation project](https://github.com/users/BoredZigZag/projects/1). The **Target release** field identifies the first product release that requires a package. **Completion gate** records the technical checkpoint. The project also records prerequisites, requirement IDs and evidence-backed states.
+Track the 25 work packages in the [FCST implementation project](https://github.com/users/BoredZigZag/projects/1). The **Target release** field identifies the first product release that requires a package. **Completion gate** records the technical checkpoint. The project also records prerequisites, requirement IDs and evidence-backed states.
 
 - [v1 scope](https://github.com/users/BoredZigZag/projects/1/views/2) shows work packages for the native Windows release.
 - [v2 scope](https://github.com/users/BoredZigZag/projects/1/views/3) shows work packages dedicated to thermal-software interoperability. Shared packages can also contribute compatibility evidence to v2.
@@ -76,8 +95,8 @@ The accepted baseline is **C++20 with CMake**, with exact compiler and dependenc
 
 Start with [the specification](spec/FreeCAD-Space-Thermal-Specification.md). Supporting artifacts are:
 
-- [Detailed implementation and build plan](plans/FCST-Implementation-Plan.md): 22 ordered work packages, including WP-05.5, component boundaries, dependencies, Windows Q0/P0/Q1/Q2 gates, and unattended test and release execution.
-- [Implementation requirement traceability](plans/requirement-traceability.csv): all 121 baseline requirements plus 21 additional automated-test delivery requirements mapped to owners, work packages, suites, and planned evidence. The [test requirements](plans/automated-test-requirements.csv), [work packages](plans/work-packages.csv), [test suites](plans/test-suites.csv), and [compatibility test plan](plans/compatibility-test-plan.csv) provide the execution registers. [Validate the plan](plans/tools/validate_plan.py) with `python plans/tools/validate_plan.py`; it uses only the standard library and checks planning consistency, not implemented product behavior.
+- [Detailed implementation and build plan](plans/FCST-Implementation-Plan.md): 25 ordered work packages, including WP-05.5, component boundaries, dependencies, Windows Q0/P0/Q1/Q2 gates, and unattended test and release execution.
+- [Implementation requirement traceability](plans/requirement-traceability.csv): all 124 baseline requirements plus 22 additional automated-test delivery requirements mapped to owners, work packages, suites, and planned evidence. The [test requirements](plans/automated-test-requirements.csv), [work packages](plans/work-packages.csv), [test suites](plans/test-suites.csv), and [compatibility test plan](plans/compatibility-test-plan.csv) provide the execution registers. [Validate the plan](plans/tools/validate_plan.py) with `python plans/tools/validate_plan.py`; it uses only the standard library and checks planning consistency, not implemented product behavior.
 
 - [Requirements register](spec/requirements.csv): machine-readable requirements extracted from the specification.
 - [Compatibility profiles](spec/compatibility-profiles.csv): proposed source-version, file-family, and behavior test targets and release gates.

@@ -46,6 +46,15 @@ retain separate identities. Surface normals, material axes and heat-flux vectors
 are available with supported canonical spatial fields. Contact/conductor links
 and geometry-free nodes use an explicitly abstract network layout.
 
+## Planned Subdivision tab
+
+WP-16.1 through WP-16.3 add [per-object node controls](manual-subdivision.md).
+The planned preview shows local directions, centered or edge placement,
+spacing, the physical count and any shared or boundary nodes. Changing
+counts highlights affected assignments before Apply. Cancel leaves the
+saved object unchanged. The existing **Mesh selected CAD thermal model**
+command continues to use maximum mesh size for automatic FEM.
+
 ## Solving and reviewing
 
 **Solver settings** selects `steady` or `transient`, start/end times, bounded

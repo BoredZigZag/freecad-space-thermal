@@ -1,5 +1,11 @@
 # Native spatial thermal profile (WP-16)
 
+[Manual thermal subdivision](manual-subdivision.md) is planned in WP-16.1
+through WP-16.3. It adds per-object thermal node counts alongside this
+implemented profile. Existing plate and brick subdivision arguments count
+FE intervals. For example, four by three intervals yield five by four
+vertices. Manual centered placement will yield four by three nodes instead.
+
 Thermal-input version 2 binds the canonical model to SI/global coordinates,
 ordered connectivity, material laws and explicit assignments. The installed
 native worker accepts it through `--thermal-prepare`, `--thermal-steady`,

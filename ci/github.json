@@ -11,5 +11,5 @@
   "projects_title": "FCST implementation",
   "validation_repository": "BoredZigZag/freecad-space-thermal-validation",
   "release_branch_pattern": "release/*",
-  "work_package_count": 22
+  "work_package_count": 25
 }

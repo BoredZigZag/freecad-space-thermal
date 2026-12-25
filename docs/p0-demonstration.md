@@ -1,5 +1,11 @@
 # Experimental native P0 demonstration
 
+[WP-15 completion evidence](../plans/evidence/WP-15.json) records the
+[passing Windows run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51802445277)
+at commit `609e741`. Both builds matched all 21 temperature samples across
+the CLI, MCP and FreeCAD. Cancellation and interruption left zero partial
+results. This evidence covers the experimental native demonstration.
+
 WP-15 builds the same two-node, two-surface case through the shared application
 API, the installed FreeCAD 1.1.4 workbench, and the 2026-07-28 MCP stdio profile.
 Each route applies fixed-ID edits and reopens a portable project before solving.
@@ -47,3 +53,11 @@ fixture and binary hashes and the relative source-report paths and byte hashes.
 Qualification remains experimental and applies to this native demonstration.
 TST-021 scans the exact published receipts and sources. Generated packages,
 operational databases, native output and raw diagnostics stay in local storage.
+
+To reproduce the recorded verdict, use the tested commit in the evidence
+record. Extract that run's `foundation-windows-debug` and
+`foundation-windows-release` artifacts into separate directories with those
+names under the reports directory. Run the qualification command above on
+Windows and compare the output SHA-256 with `report_sha256`. The replay
+matched the published `foundation-handoff/p0.json` byte for byte. Each new
+candidate still runs the full demonstration in CI.
