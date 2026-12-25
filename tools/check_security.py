@@ -42,7 +42,7 @@ if __name__ == "__main__":
             else:
                 yield test
     records = []
-    security_modules = ("test_privacy.", "test_gate.", "test_validation_boundary.", "test_ci_performance.")
+    security_modules = ("test_privacy.", "test_gate.", "test_validation_boundary.", "test_ci_performance.", "test_release.")
     for test in flatten(suite):
         if args.scope == "security" and not test.id().startswith(security_modules):
             continue

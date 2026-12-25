@@ -2,11 +2,59 @@
 #pragma once
 #include <winsock2.h>
 #include <windows.h>
+#include <tlhelp32.h>
+#include <array>
 #include <charconv>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
+
+inline int runtime_dependencies() {
+  std::array<wchar_t, MAX_PATH> system{};
+  const auto length=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));
+  if (!length || length>=system.size()) return 1;
+  const HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE,GetCurrentProcessId());
+  if (snapshot==INVALID_HANDLE_VALUE) return 1;
+  MODULEENTRY32W entry{};
+  entry.dwSize=sizeof(entry);
+  std::map<std::string,std::string_view> modules;
+  bool valid=Module32FirstW(snapshot,&entry)!=0;
+  const auto own=GetModuleHandleW(nullptr);
+  if (valid) do {
+    std::wstring path(entry.szExePath);
+    const auto separator=path.find_last_of(L"\\/");
+    if (separator==path.npos) { valid=false; break; }
+    std::string name;
+    for (wchar_t ch:std::wstring_view(entry.szModule)) {
+      if (ch>=L'A' && ch<=L'Z') ch+=L'a'-L'A';
+      if (!((ch>=L'a' && ch<=L'z') || (ch>=L'0' && ch<=L'9') || ch==L'.' || ch==L'-' || ch==L'_')) {
+        valid=false; break;
+      }
+      name.push_back(static_cast<char>(ch));
+    }
+    const bool installed=entry.hModule==own && name=="fcst-worker.exe";
+    const bool system_module=_wcsicmp(path.substr(0,separator).c_str(),system.data())==0
+      && name.ends_with(".dll");
+    if (!valid || (!installed && !system_module) ||
+        !modules.emplace(name,installed?"installed":"windows_system").second) {
+      valid=false; break;
+    }
+  } while (Module32NextW(snapshot,&entry));
+  if (valid && GetLastError()!=ERROR_NO_MORE_FILES) valid=false;
+  CloseHandle(snapshot);
+  if (!valid || !modules.contains("fcst-worker.exe") || !modules.contains("kernel32.dll")) return 1;
+  std::cout<<"{\"modules\":{";
+  bool first=true;
+  for (const auto& [name,origin]:modules) {
+    if (!first) std::cout<<',';
+    first=false;
+    std::cout<<'\"'<<name<<"\":\""<<origin<<'\"';
+  }
+  std::cout<<"}}\n";
+  return 0;
+}
 
 // No identity, path, capability SID or socket address is emitted. The manifest
 // is local to the supervised acceptance capsule and is never a public artifact.

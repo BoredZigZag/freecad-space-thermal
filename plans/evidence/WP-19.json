@@ -1,0 +1,19 @@
+{
+  "work_package": "WP-19",
+  "status": "in_progress",
+  "scope": "Windows portable candidate packaging, installed native smoke, offline release verification, performance and publication gates",
+  "contract": "docs/release.md",
+  "policy": "ci/release-qualification.json",
+  "checks": [
+    {"id": "candidate", "driver": "tools/release_candidate.py"},
+    {"id": "offline", "driver": "tools/check_release_offline.py"},
+    {"id": "performance", "driver": "tools/check_release_performance.py"},
+    {"id": "security", "driver": "tools/check_release_security.py"},
+    {"id": "aggregate", "driver": "tools/check_release_gate.py"}
+  ],
+  "holds": [
+    "Clean disconnected Windows execution requires separately staged previously valid candidate assets.",
+    "The 1 MiB model contract prevents a 100,000-node application load, inspect and paging claim.",
+    "v1 publication requires the same-candidate WP-20 native Q2 evidence."
+  ]
+}

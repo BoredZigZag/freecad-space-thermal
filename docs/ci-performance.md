@@ -1,5 +1,28 @@
 # CI execution and public download caches
 
+## WP-19 release candidate
+
+The passing main Foundation run took 629 seconds from first job start to gate
+finish. The unit job took 106 seconds, the dependent Debug job took 495 seconds
+and the gate took 23 seconds. Embree overlapped that path for 502 seconds. Debug
+used three acceptance workers with a cold download cache. Radiation was the
+longest Debug stage at 224.329 seconds. The preceding passing PR used a warm
+cache and took 779 seconds overall, with 325.160 seconds in Debug radiation.
+The different cache states and shared runner noise limit the comparison.
+[Main run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/46189986335).
+[PR run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/46188802347).
+
+The trial removed repeated string construction and ordered-map lookups during
+radiation patch assembly. Three alternating pairs used the same local MSVC
+Debug build, Visual Studio generator, frozen plate sizes and seeds, and all
+scaling refinements. All non-timing output except measured peak memory matched.
+The million-facet build median went from 32.628 s (31.782–37.475) to 33.315 s
+(32.073–33.758). One pair improved and two slowed. The change was reverted and
+the passing CI baseline retained. The release workflow builds and exercises
+assets in parallel with Foundation on relevant pull requests and release
+branches. It adds a runner job while leaving the Foundation job dependencies
+and both build configurations in place.
+
 ## WP-17 portable missions
 
 The latest passing pre-change Foundation run took 767 seconds from first job
