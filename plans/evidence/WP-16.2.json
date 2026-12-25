@@ -1,33 +1,130 @@
 {
   "work_package": "WP-16.2",
-  "status": "in_progress",
+  "status": "complete",
   "scope": "Curved and nonuniform control volumes, display numbering, sharing, Cartesian and radial contacts and incident maps",
   "contract": "docs/manual-subdivision.md",
   "checks": [
     {
       "id": "SUB-2a",
       "driver": "tools/check_discretization.py",
-      "required_presets": ["windows-debug", "windows-release"],
-      "status": "pending",
+      "required_presets": [
+        "windows-debug",
+        "windows-release"
+      ],
+      "status": "passed",
       "scope": "Analytic measures, periodic seams, singularity rejection and annular steady resistance under radial refinement",
-      "related": ["tests/test_curved_subdivision.py"]
+      "related": [
+        "tests/test_curved_subdivision.py"
+      ],
+      "report": "discretization.json"
     },
     {
       "id": "SUB-2b",
       "driver": "tools/check_discretization.py",
-      "required_presets": ["windows-debug", "windows-release"],
-      "status": "pending",
+      "required_presets": [
+        "windows-debug",
+        "windows-release"
+      ],
+      "status": "passed",
       "scope": "Unequal face power, shared capacity, conservative contact refinement and portable replay",
-      "related": ["tools/check_radiation.py", "tools/check_mcp.py", "tests/test_mcp.py"]
+      "related": [
+        "tools/check_radiation.py",
+        "tools/check_mcp.py",
+        "tests/test_mcp.py"
+      ],
+      "report": "discretization.json"
     },
     {
       "id": "SUB-2-host",
       "driver": "tools/check_host.py",
-      "required_presets": ["windows-debug", "windows-release"],
-      "status": "pending",
-      "scope": "Installed FreeCAD curved regions, spacing diagnostics, numbering and portable reopen"
+      "required_presets": [
+        "windows-debug",
+        "windows-release"
+      ],
+      "status": "passed",
+      "scope": "Installed FreeCAD curved regions, spacing diagnostics, numbering and portable reopen",
+      "report": "host.json"
     }
   ],
-  "blockers": ["Review the candidate reports from both Windows configurations for issue 51 before recording completion."],
-  "publication": "TST-021 covers exact source, metadata, bounded verdicts, scalar timings and final GitHub text. Raw geometry, histories and models stay local."
+  "blockers": [],
+  "publication": "TST-021 covers exact source, metadata, bounded verdicts, scalar timings and final GitHub text. Raw geometry, histories and models stay local.",
+  "requirements": [
+    "PHY-009"
+  ],
+  "implementation_pr": 56,
+  "tested_candidate": "8180341f1d5a0640f333b5fa3fdbf309dea4392d",
+  "merge_commit": "6dbce51601d9ed5fbb8609687c9fa5539f7df216",
+  "github_run": "https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51848200209",
+  "execution_mode": "fcst_native",
+  "configurations": {
+    "windows-debug": {
+      "artifact": "foundation-windows-debug",
+      "artifact_id": 17873445917,
+      "worker_sha256": "e0fbea55600cb3ecb6721e0c3053fa730ed506347addab770f0fe6d1e85b934b",
+      "report_sha256": {
+        "discretization.json": "be399d0b4c83b188ec340f64b91824caead7c80433a58b55b5b44b7374fe6fcf",
+        "host.json": "80f683f933fe387935fad250dfc57867a8549fa8ac4b0d4909cb452c6750b87b",
+        "mcp.json": "51e5ad476180859c527482d6a77cbdacc43c0e61067466fefafe21e3741cf67f",
+        "radiation.json": "24512b4f89a8a0e75c159b1837fe413c0a8a316596c6e03b20c49ec566cff89d",
+        "verification.json": "ae020c00148d45d38247ac50df2f88cbe08713ee239d55353b72d92063d603e7"
+      },
+      "passed_cases": {
+        "spatial": 31,
+        "host": 30,
+        "mcp": 25,
+        "verification": 482,
+        "radiation": 19
+      }
+    },
+    "windows-release": {
+      "artifact": "foundation-windows-release",
+      "artifact_id": 17872674937,
+      "worker_sha256": "6f5a8bafe2bc7ed1c8db54f2877b1f56fd3c2feb1b5ca697d50009fe6192ef3d",
+      "report_sha256": {
+        "discretization.json": "c493fc4e57f8e76710af5d13c973f0c7a0aa4c7b06d13e8598791fe72654c738",
+        "host.json": "712ed31823db537ce3504c0c366e8930f4b33dfcc64f7dfdbc58d334f84d9b7d",
+        "mcp.json": "debbf214b22bc176756ba6923c05d73ef58b729c85de455b2613981cb1c3ace7",
+        "radiation.json": "a188b84c384b2a193fe5d0b9bf3427c70f7a39f5a1879fa00832a511a2635dee",
+        "verification.json": "9220384dc30d28e30d429ee27995758209d9ef7164e070d541ca4df1e848b7d3"
+      },
+      "passed_cases": {
+        "spatial": 31,
+        "host": 30,
+        "mcp": 25,
+        "verification": 482,
+        "radiation": 19
+      }
+    }
+  },
+  "unit_evidence": {
+    "artifact": "foundation-units/unit-tests.json",
+    "artifact_id": 17872793520,
+    "report_sha256": "6b53d13882812b28dc2b10376e556eb14e7824822d0c062ad515c493fcf82fb1",
+    "passed_cases": 456,
+    "cases": [
+      "test_curved_subdivision.CurvedTests.test_analytic_measures_and_periodic_links",
+      "test_curved_subdivision.CurvedTests.test_annular_interfaces",
+      "test_curved_subdivision.CurvedTests.test_contact_rebuild_and_partial_flux",
+      "test_curved_subdivision.CurvedTests.test_shared_owners_portable_undo",
+      "test_curved_subdivision.CurvedTests.test_spacing_numbering_and_seam",
+      "test_mcp.MCPTests.test_curved_subdivision_replay"
+    ]
+  },
+  "foundation_gate": {
+    "artifact": "foundation-handoff/handoff.json",
+    "artifact_id": 17874010230,
+    "report_sha256": "3e746fb181cbe4f966603faff372f84f562e6683b9b3a3c56f80d33cff283c25",
+    "status": "passed"
+  },
+  "acceptance_sha256": {
+    "ci/discretization-acceptance.json": "9fcde2efb1e53fff4b95f33812fe96a1a090e109a87a86aef40f58416b662a54",
+    "ci/host-acceptance.json": "766f1b1719cfaede357d8fe4b128d06178ecc1feaae169a60ee8dadc5eaae670",
+    "ci/mcp-acceptance.json": "623deff416b0b368160b346165ecd51d32fd5379dd6e5b3b096a04c8703b3351",
+    "ci/radiation-acceptance-v1.json": "b9ed23897cc0c81ba5cd4c08bfa3cf0dbe0123a4991e96b6424110bfed6a354b",
+    "ci/numerical-criteria-v1.json": "ade493eba9c1f67ebbb501dffb7190d2f2c882ef2df367b699c1abb95a3b2c5c",
+    "ci/coverage.json": "e09ef2dfc6d1b8a2e64008083e2c023d39cfbbc420f20a0eca8014a9893767ca"
+  },
+  "follow_up": [
+    "WP-19 owns native Q1 release qualification."
+  ]
 }

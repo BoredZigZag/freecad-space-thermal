@@ -271,10 +271,12 @@ valid placement. Leave the legacy `spatial-primitive` flags unchanged.
 
 ## Unattended acceptance
 
-These are planned cases. Each package supplies independent analytic or
-manufactured expectations, pinned tolerances and refinement sequences before
-claiming completion. Exercise both Windows builds and the installed workbench.
-Compare saved and reopened requests, model hashes and numerical results.
+The [WP-16.1](../plans/evidence/WP-16.1.json),
+[WP-16.2](../plans/evidence/WP-16.2.json) and
+[WP-16.3](../plans/evidence/WP-16.3.json) records identify the passing
+Windows Debug and Release reports. The installed workbench also runs
+SUB-2-host for curved grids and SUB-3-host for mixed assemblies.
+WP-19 checks the release candidate separately.
 
 | Case | Required observation |
 |---|---|
