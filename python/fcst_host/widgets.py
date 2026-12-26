@@ -11,7 +11,7 @@ from fcst_contracts import BUNDLE, ContractError, loads
 from fcst_app.persistence import PersistenceError, encode, reject
 from . import review
 from .icons import icon
-from .tasks import Editor, TaskDock, form_column, scroll_page
+from .tasks import Editor, TaskWindow, editing, present, form_column, scroll_page
 
 
 def diagnostic(error):
@@ -29,21 +29,30 @@ class EntityEditor(Editor):
         super().__init__(parent)
         self.setObjectName('FCSTEntityEditor')
         model = session.store.snapshot()
-        identifiers = [item['id'] for item in model['entities']]
+        identifiers, by_label = {}, {}
+        for item in model['entities']:
+            identifier = item['id']
+            title = (item.get('label') or item['kind'].title())+'  ·  '+identifier[-8:]
+            if title in by_label:
+                title = identifier
+            identifiers[identifier] = title
+            by_label[title] = identifier
         creating = entity['id'] not in identifiers
-        self.setWindowTitle(('Add ' if creating else 'Edit ')+entity['kind'].title()+'  ·  '+entity['id'][-8:])
+        self.setWindowTitle(('Add ' if creating else 'Edit ')+entity['kind'].title())
         self.session, self.entity = session, deepcopy(entity)
         self.revision = model['revision']
         self.fields = {}
         layout = QtWidgets.QVBoxLayout(self)
-        body = QtWidgets.QWidget()
-        columns = QtWidgets.QHBoxLayout(body)
-        properties, relations = form_column(), form_column()
-        columns.addLayout(properties, 1)
-        columns.addLayout(relations, 1)
+        tabs = QtWidgets.QTabWidget()
+        layout.addWidget(tabs, 1)
+        properties, details = form_column(), form_column()
+        for form, name, symbol in [(properties,'Properties','Properties'),(details,'Details','More')]:
+            page = QtWidgets.QWidget()
+            page.setLayout(form)
+            tabs.addTab(scroll_page(page), icon(symbol), name)
         schema = BUNDLE['schemas']['model']['$defs'][entity['kind']]
         for key, value in {'label':entity.get('label',''), **entity}.items():
-            form = relations if key in ('id','kind') or key.endswith('_id') or isinstance(value,list) else properties
+            form = details if key in ('id','kind') else properties
             if key in ('id', 'kind'):
                 label = QtWidgets.QLabel(str(value)); label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
                 form.addRow(key.title(), label)
@@ -60,21 +69,23 @@ class EntityEditor(Editor):
                 self.fields[key] = ('quantity', scalar, unit)
             elif key.endswith('_id'):
                 widget = QtWidgets.QComboBox(); widget.setEditable(True)
-                widget.addItems(identifiers)
-                widget.setCurrentText(str(value))
-                self.fields[key] = ('reference', widget)
+                for identifier, label in identifiers.items():
+                    widget.addItem(label, identifier)
+                widget.setCurrentText(identifiers.get(value, str(value)))
+                self.fields[key] = ('entity', widget, by_label)
             elif 'enum' in field_schema:
                 widget = QtWidgets.QComboBox(); widget.addItems(field_schema['enum']); widget.setCurrentText(value)
                 self.fields[key] = ('reference', widget)
             elif isinstance(value, (dict, list)):
-                widget = QtWidgets.QPlainTextEdit(json.dumps(value, indent=2)); widget.setMaximumHeight(150)
+                form = details
+                widget = QtWidgets.QPlainTextEdit(json.dumps(value, indent=2))
+                widget.setMinimumHeight(120)
                 self.fields[key] = ('json', widget)
             else:
                 widget = QtWidgets.QLineEdit(str(value))
                 self.fields[key] = ('number' if type(value) in (int,float) else 'text', widget)
             widget.setObjectName('FCSTField_'+key)
-            form.addRow(key.replace('_',' ').title(), widget)
-        layout.addWidget(scroll_page(body), 1)
+            form.addRow(key.removesuffix('_id').replace('_',' ').capitalize(), widget)
         self.error = QtWidgets.QLabel(); self.error.setObjectName('FCSTEditorError'); self.error.setWordWrap(True)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
         buttons.setObjectName('FCSTEditorButtons'); buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject)
@@ -86,6 +97,8 @@ class EntityEditor(Editor):
             kind, widget, *rest = field
             if kind == 'quantity':
                 entity[key] = dict(value=float(widget.text()), unit=rest[0].currentText())
+            elif kind == 'entity':
+                entity[key] = rest[0].get(widget.currentText(), widget.currentText())
             elif kind == 'reference':
                 entity[key] = widget.currentText()
             elif kind == 'json':
@@ -113,20 +126,22 @@ class SettingsEditor(Editor):
         self.setWindowTitle('Solver settings'); self.setObjectName('FCSTSolverSettings')
         self.session = session; self.fields = {}
         layout = QtWidgets.QVBoxLayout(self)
-        body = QtWidgets.QWidget()
-        columns = QtWidgets.QHBoxLayout(body)
+        tabs = QtWidgets.QTabWidget()
+        layout.addWidget(tabs, 1)
         timing, precision = form_column(), form_column()
-        columns.addLayout(timing, 1)
-        columns.addLayout(precision, 1)
+        for form, name, symbol in [(timing,'Time settings','Cases'),(precision,'Tolerances','Settings')]:
+            page = QtWidgets.QWidget()
+            page.setLayout(form)
+            tabs.addTab(scroll_page(page), icon(symbol), name)
         for key, value in session.options.items():
-            form = timing if key in ('mode','start','end') else precision
+            form = timing if key in ('mode','start','end','samples') else precision
             if key=='mode':
                 edit=QtWidgets.QComboBox();edit.addItems(['steady','transient']);edit.setCurrentText(value)
             else:edit = QtWidgets.QLineEdit(str(value))
             edit.setObjectName('FCSTSetting_'+key)
             self.fields[key] = edit
-            form.addRow(key.replace('_',' ').title(), edit)
-        layout.addWidget(scroll_page(body), 1)
+            label = {'start':'Start time (s)', 'end':'End time (s)'}.get(key,key.replace('_',' ').capitalize())
+            form.addRow(label, edit)
         self.error = QtWidgets.QLabel()
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject)
@@ -266,53 +281,23 @@ class ReviewPanel(QtWidgets.QDockWidget):
         super().__init__('FCST • Model browser', parent)
         self.setObjectName('FCSTReviewDock')
         self.session, self.selected, self.selecting = session, None, False
-        self.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable)
-        self.setMinimumWidth(245)
-        body = QtWidgets.QWidget()
-        self.setWidget(body)
-        layout = QtWidgets.QVBoxLayout(body)
-        layout.setContentsMargins(6, 5, 6, 5)
+        self.setFeatures(QtWidgets.QDockWidget.NoDockWidgetFeatures)
+        self.setAllowedAreas(QtCore.Qt.LeftDockWidgetArea)
+        self.setMinimumWidth(220)
+        # FreeCAD already supplies the tab caption beside its own model tree.
+        self.setTitleBarWidget(QtWidgets.QWidget())
         self.tree = QtWidgets.QTreeWidget()
+        self.setWidget(self.tree)
         self.tree.setObjectName('FCSTEntityTree')
-        self.tree.setHeaderLabels(['Thermal model', 'Identity'])
-        self.tree.setMinimumHeight(100)
-        self.tree.setAlternatingRowColors(True)
+        self.tree.setHeaderHidden(True)
+        self.tree.setAccessibleName('Thermal model features')
+        self.tree.setIndentation(18)
+        self.tree.setStyleSheet('QTreeView { font-size: 10.5pt; } QTreeView::item { min-height: 28px; }')
         self.tree.itemSelectionChanged.connect(self.selection_changed)
-        self.tree.itemDoubleClicked.connect(lambda *_: self.edit_selected())
-        layout.addWidget(self.tree, 1)
-        self.inspector = QtWidgets.QLabel()
-        self.inspector.setObjectName('FCSTInspector')
-        self.inspector.setTextFormat(QtCore.Qt.PlainText)
-        self.inspector.setWordWrap(True)
-        self.inspector.setStyleSheet('border-left: 3px solid #239b99; padding: 5px')
-        layout.addWidget(self.inspector)
-        row = QtWidgets.QHBoxLayout()
-        self.edit = self.button('Edit', 'Edit', self.edit_selected)
-        row.addWidget(self.edit)
-        row.addWidget(self.button('Undo', 'Undo', self.undo))
-        layout.addLayout(row)
-        self.revision = QtWidgets.QLabel()
-        layout.addWidget(self.revision)
-        self.cases = QtWidgets.QComboBox()
-        self.cases.setObjectName('FCSTCase')
-        self.cases.setAccessibleName('Active thermal case')
-        self.cases.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.cases.currentIndexChanged.connect(self.case_changed)
-        layout.addWidget(self.cases)
-        row = QtWidgets.QHBoxLayout()
-        self.run = self.button('Solve', 'Solve', self.solve)
-        self.cancel = self.button('Cancel', 'Cancel', self.cancel_job)
-        row.addWidget(self.run)
-        row.addWidget(self.cancel)
-        layout.addLayout(row)
-        self.progress = QtWidgets.QProgressBar()
-        self.progress.setObjectName('FCSTJobProgress')
-        layout.addWidget(self.progress)
-        self.status = QtWidgets.QLabel()
-        self.status.setObjectName('FCSTValidity')
-        self.status.setWordWrap(True)
-        layout.addWidget(self.status)
-        self.build_lower_panel(parent)
+        self.tree.itemDoubleClicked.connect(lambda item, _: self.edit_selected()
+                                            if item.data(0,QtCore.Qt.UserRole) else None)
+        self.windows = {}
+        self.build_reviews(parent)
         self.worker=None; session.on_change=self.refresh; session.panel=self
         self.refresh()
 
@@ -320,12 +305,26 @@ class ReviewPanel(QtWidgets.QDockWidget):
     def button(name, title, callback):
         button = QtWidgets.QPushButton(icon(name), title)
         button.setObjectName('FCST'+name)
+        button.setAutoDefault(False)
         button.clicked.connect(callback)
         return button
 
-    def build_lower_panel(self, window):
-        self.lower = TaskDock(window)
-        self.pages, self.task, self.fold = self.lower.pages, self.lower.task, self.lower.fold
+    def review_window(self, parent, name, title, body, size, actions=()):
+        window = TaskWindow(parent)
+        window.setWindowTitle(title)
+        window.setObjectName('FCST'+name+'Window')
+        layout = QtWidgets.QVBoxLayout(window)
+        layout.addWidget(body, 1)
+        row = QtWidgets.QHBoxLayout()
+        for button in actions:
+            row.addWidget(button)
+        row.addStretch()
+        row.addWidget(self.button('Cancel','Close',window.close))
+        layout.addLayout(row)
+        window.prepare(name, *size)
+        self.windows[name] = window
+
+    def build_reviews(self, parent):
         self.assignments = QtWidgets.QTableWidget(0, 3)
         self.assignments.setObjectName('FCSTAssignments')
         self.assignments.setHorizontalHeaderLabels(['Entity', 'Mapping', 'State'])
@@ -333,14 +332,31 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.assignments.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.assignments.cellClicked.connect(
             lambda row, col: self.select_entity(self.assignments.item(row, 0).data(QtCore.Qt.UserRole)))
-        self.case_table = QtWidgets.QTableWidget(0, 3)
+        self.review_window(parent,'Assignments','Thermal assignments',self.assignments,(820,540))
+        manager = QtWidgets.QWidget()
+        cases = QtWidgets.QVBoxLayout(manager)
+        cases.setContentsMargins(0,0,0,0)
+        cases.setSpacing(12)
+        self.case_table = QtWidgets.QTableWidget(0, 2)
         self.case_table.setObjectName('FCSTCaseManager')
-        self.case_table.setHorizontalHeaderLabels(['Case', 'Mode', 'Identity'])
+        self.case_table.setHorizontalHeaderLabels(['Case', 'Mode'])
         self.case_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.case_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.case_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        self.case_table.currentCellChanged.connect(
-            lambda row, *_: self.cases.setCurrentIndex(row) if row >= 0 else None)
+        self.case_table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
+        self.case_table.currentCellChanged.connect(self.case_changed)
+        cases.addWidget(self.case_table, 1)
+        self.progress = QtWidgets.QProgressBar()
+        self.progress.setObjectName('FCSTJobProgress')
+        cases.addWidget(self.progress)
+        self.status = QtWidgets.QLabel()
+        self.status.setObjectName('FCSTValidity')
+        self.status.setWordWrap(True)
+        cases.addWidget(self.status)
+        self.run = self.button('Solve','Run selected case',self.solve)
+        self.cancel = self.button('Cancel','Cancel solve',self.cancel_job)
+        self.review_window(parent,'Cases','Case manager',manager,(700,470),
+                           (self.run,self.cancel,self.button('Settings','Settings…',self.edit_settings)))
         self.history = History()
         self.budget = QtWidgets.QPlainTextEdit()
         self.budget.setReadOnly(True)
@@ -348,9 +364,9 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.result_page = QtWidgets.QWidget()
         result = QtWidgets.QVBoxLayout(self.result_page)
         result.setContentsMargins(6, 2, 6, 4)
-        self.results = QtWidgets.QStackedWidget()
-        self.results.addWidget(self.history)
-        self.results.addWidget(self.budget)
+        self.results = QtWidgets.QTabWidget()
+        self.results.addTab(self.history,icon('History'),'History')
+        self.results.addTab(self.budget,icon('Budget'),'Heat flow and balance')
         result.addWidget(self.results)
         self.overlay_mode = QtWidgets.QComboBox()
         self.overlay_mode.setObjectName('FCSTOverlay')
@@ -378,91 +394,110 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.legend.setObjectName('FCSTContourLegend')
         self.legend.setStyleSheet('padding: 4px; border-bottom: 5px solid '
             'qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #243880,stop:0.5 #19a6a3,stop:1 #facc38)')
-        controls = QtWidgets.QHBoxLayout()
-        for widget in (self.overlay_mode, self.field_vertex, self.unit, self.time, self.legend):
-            controls.addWidget(widget, 1 if widget is self.time else 0)
-        result.addLayout(controls)
-        for page in (self.assignments, self.case_table, self.result_page):
-            self.pages.addWidget(page)
-        for name, label in [('Assignments','Assignments'), ('Cases','Case manager'),
-                            ('History','History'), ('Budget','Heat flow and balance')]:
-            self.task.addItem(icon(name), label, name)
-        self.task.currentIndexChanged.connect(self.switch_page)
-        self.task.setCurrentIndex(2 if self.session.result or self.session.spatial_view else 0)
-        self.switch_page(self.task.currentIndex())
+        fields = QtWidgets.QHBoxLayout()
+        fields.addWidget(self.overlay_mode)
+        fields.addWidget(self.field_vertex, 1)
+        result.addLayout(fields)
+        sample = QtWidgets.QHBoxLayout()
+        self.sample_label = QtWidgets.QLabel('Time')
+        sample.addWidget(self.sample_label)
+        sample.addWidget(self.time, 1)
+        sample.addWidget(self.unit)
+        result.addLayout(sample)
+        result.addWidget(self.legend)
+        self.review_window(parent,'Results','Thermal results',self.result_page,(840,580))
 
     def show_project(self, visible):
         self.setVisible(visible)
-        self.lower.setVisible(visible)
+        for window in self.windows.values():
+            window.setVisible(visible and window.requested)
 
-
-    def switch_page(self, index):
-        if self.lower.editor is not None:
-            return
-        self.pages.setCurrentIndex(min(index, 2))
-        if index >= 2:
-            self.results.setCurrentIndex(index-2)
-        if self.pages.isHidden():
-            self.lower.toggle()
+    def close_windows(self):
+        from .tasks import close_editor
+        close_editor(self.session.doc)
+        for window in self.windows.values():
+            window.close()
+            window.deleteLater()
 
     def open_task(self, name):
-        if self.lower.resume():
-            return
         overlay = {'Contours':'temperature', 'Flux':'heat_flux', 'Normals':'normals', 'Axes':'material_axes'}
         if name in overlay:
             self.overlay_mode.setCurrentIndex(self.overlay_mode.findData(overlay[name]))
             name = 'History' if name in ('Contours','Flux') else 'Budget'
-        self.task.setCurrentIndex(self.task.findData(name))
-        if self.pages.isHidden():
-            self.lower.toggle()
-        self.lower.raise_()
+        if name in ('History','Budget'):
+            self.results.setCurrentIndex(0 if name=='History' else 1)
+            name = 'Results'
+        if name == 'Assignments':
+            self.populate_assignments()
+        self.windows[name].reveal()
+
+    def notify(self, message):
+        self.status.setText(message)
+        self.parentWidget().statusBar().showMessage(message, 8000)
 
     def inspect_selection(self):
         from .workbench import RIBBON
-        obj = self.session.objects.get(self.selected)
-        self.edit.setEnabled(obj is not None)
-        self.inspector.setText(f'{obj.FCSTKind.title()} • {obj.Label}\n{obj.FCSTAttachmentState}'
-                               if obj else 'Select an entity or CAD face')
         if RIBBON is not None:
             RIBBON.sync()
+
+    def populate_assignments(self):
+        self.assignments.setRowCount(len(self.entries))
+        for row,(identifier,label) in enumerate(self.entries):
+            obj = self.session.objects.get(identifier)
+            state = obj.FCSTAttachmentState if obj else 'invalid / missing host object'
+            for col,text in enumerate((label,identifier[-8:],state)):
+                cell=QtWidgets.QTableWidgetItem(text)
+                cell.setData(QtCore.Qt.UserRole,identifier)
+                if 'invalid' in state or state=='unassigned':
+                    cell.setForeground(QtGui.QColor('#d0953b'))
+                self.assignments.setItem(row,col,cell)
 
     def refresh(self):
         if self.session.closed: return
         running=self.session.job is not None and self.session.job.state in ('queued','running')
-        self.progress.setVisible(running); self.cancel.setEnabled(running)
-        self.tree.blockSignals(True); self.cases.blockSignals(True)
+        self.show_running(running)
+        self.tree.blockSignals(True)
+        self.case_table.blockSignals(True)
         model = self.session.store.snapshot()
-        self.revision.setText('FCST native • Revision '+str(int(model['revision'])))
-        self.tree.clear(); self.cases.clear(); self.cases.addItem('Network • '+self.session.options['mode'],None)
-        modes = [self.session.options['mode']]
+        self.windows['Cases'].setWindowTitle('Case manager  ·  Revision '+str(int(model['revision'])))
+        cases = [('Network',self.session.options['mode'],None)]
         if self.selected not in self.session.objects: self.selected = None
-        self.assignments.setRowCount(0)
+        expanded = {self.tree.topLevelItem(i).text(0):self.tree.topLevelItem(i).isExpanded()
+                    for i in range(self.tree.topLevelItemCount())}
+        self.tree.clear()
         groups={}
+        self.entries=[]
         for entity in model['entities']:
             kind=entity['kind']
             if kind not in groups:
-                groups[kind]=QtWidgets.QTreeWidgetItem(self.tree,[kind.title()+'s',''])
-            item=QtWidgets.QTreeWidgetItem(groups[kind],[entity.get('label') or kind.title(),entity['id'][-8:]])
+                title={'optics':'Optical properties','geometry':'Geometry','mesh':'Meshes'}.get(kind,kind.title()+'s')
+                group=QtWidgets.QTreeWidgetItem(self.tree,[title])
+                group.setIcon(0,icon('Cases'))
+                group.setExpanded(expanded.get(title,False))
+                groups[kind]=group
+            group=groups[kind]
+            label=entity.get('label') or kind.title()+' '+str(group.childCount()+1)
+            self.entries.append((entity['id'],label))
+            item=QtWidgets.QTreeWidgetItem(group,[label])
+            item.setToolTip(0,entity['id'])
             item.setData(0,QtCore.Qt.UserRole,entity['id'])
-            row=self.assignments.rowCount();self.assignments.insertRow(row)
-            obj=self.session.doc.getObject(self.session.objects[entity['id']].Name)
-            state=obj.FCSTAttachmentState if obj else 'invalid / missing host object'
-            for col,text in enumerate((entity.get('label') or kind.title(),entity['id'][-8:],state)):
-                cell=QtWidgets.QTableWidgetItem(text);cell.setData(QtCore.Qt.UserRole,entity['id'])
-                if 'invalid' in state or state=='unassigned':cell.setForeground(QtGui.QColor('#d0953b'))
-                self.assignments.setItem(row,col,cell)
-            if entity['id']==self.selected: item.setSelected(True)
+            if entity['id']==self.selected:
+                self.tree.setCurrentItem(item)
             if kind=='case':
-                self.cases.addItem(entity.get('label') or entity['id'],entity['id'])
-                modes.append(entity['mode'])
-        self.case_table.setRowCount(len(modes))
-        for row, mode in enumerate(modes):
-            for col, text in enumerate((self.cases.itemText(row), mode, self.cases.itemData(row) or 'Default')):
-                self.case_table.setItem(row, col, QtWidgets.QTableWidgetItem(text))
-        index=self.cases.findData(self.session.case_id); self.cases.setCurrentIndex(max(0,index))
-        self.case_table.setCurrentCell(self.cases.currentIndex(), 0)
-        self.tree.expandAll(); self.tree.resizeColumnToContents(0)
-        self.tree.blockSignals(False); self.cases.blockSignals(False)
+                cases.append((label,entity['mode'],entity['id']))
+        if self.windows['Assignments'].requested:
+            self.populate_assignments()
+        self.case_table.setRowCount(len(cases))
+        for row,(label,mode,identifier) in enumerate(cases):
+            cell=QtWidgets.QTableWidgetItem(label)
+            cell.setData(QtCore.Qt.UserRole,identifier)
+            cell.setToolTip(identifier or 'Default network')
+            self.case_table.setItem(row,0,cell)
+            self.case_table.setItem(row,1,QtWidgets.QTableWidgetItem(mode.capitalize()))
+            if identifier == self.session.case_id:
+                self.case_table.setCurrentCell(row,0)
+        self.tree.blockSignals(False)
+        self.case_table.blockSignals(False)
         spatial=self.session.spatial_view
         self.overlay_mode.setVisible(spatial is not None)
         self.inspect_selection()
@@ -475,16 +510,17 @@ class ReviewPanel(QtWidgets.QDockWidget):
             self.status.setText('Model edited / host dirty • result unavailable or stale'
                                 if self.session.diverged or self.session.result_id else 'Ready • no current result')
             self.history.points=[]; self.history.update(); self.budget.clear()
+            self.sample_label.setText('Time')
             self.legend.setText('Temperature / no current data'); self.time.setEnabled(False)
         elif self.session.result is not None:
             self.time.setEnabled(True); self.time.setMaximum(len(self.session.result['samples'])-1); self.render()
         else:
             self.time.setEnabled(True);self.time.setMaximum(len(spatial.value['times'])-1);self.render_spatial()
 
-    def case_changed(self, index):
-        self.session.case_id=self.cases.itemData(index)
-        if self.case_table.currentRow() != index:
-            self.case_table.setCurrentCell(index, 0)
+    def case_changed(self, index, *_):
+        if index < 0:
+            return
+        self.session.case_id=self.case_table.item(index,0).data(QtCore.Qt.UserRole)
         if self.session.result is not None and self.session.result['case_id'] != self.session.case_id:
             self.session.clear_display()
             self.refresh()
@@ -512,33 +548,35 @@ class ReviewPanel(QtWidgets.QDockWidget):
         while iterator.value():
             item=iterator.value()
             if item.data(0,QtCore.Qt.UserRole)==entity_id:
+                item.parent().setExpanded(True)
                 self.tree.setCurrentItem(item); return
             iterator+=1
 
     def edit_selected(self):
-        if self.lower.resume():
+        if editing():
             return
         if self.selected in self.session.subdivisions:
             from .subdivision import open_dialog
             return open_dialog()
         entity=next((e for e in self.session.store.snapshot()['entities'] if e['id']==self.selected),None)
         if entity:
-            return self.lower.begin(EntityEditor(self.session, entity), 'Edit')
+            return present(EntityEditor(self.session, entity), 'Edit')
 
     def edit_settings(self):
-        if not self.lower.resume():
-            return self.lower.begin(SettingsEditor(self.session), 'Settings')
+        if not editing():
+            return present(SettingsEditor(self.session), 'Settings')
 
     def undo(self):
-        if self.lower.resume():
+        if editing():
             return
         try: self.session.undo(); self.refresh()
-        except ValueError as e: self.status.setText(diagnostic(e))
+        except ValueError as e: self.notify(diagnostic(e))
 
     def solve(self):
-        if self.lower.resume():
+        if editing():
             return
         if self.session.job and self.session.job.state in ('queued','running'): return
+        self.open_task('Cases')
         if not self.worker:
             path,_=QtWidgets.QFileDialog.getOpenFileName(self,'Select the FCST native worker','','Executable (*.exe)')
             if not path: return
@@ -547,22 +585,25 @@ class ReviewPanel(QtWidgets.QDockWidget):
             self.session.job=NativeJob(self.session,self.worker)
             self.session.job.changed.connect(self.job_changed)
             self.session.job.start()
-        except (ValueError,OSError) as e: self.status.setText(diagnostic(e))
+        except (ValueError,OSError) as e: self.notify(diagnostic(e))
+
+    def show_running(self, running):
+        self.progress.setVisible(running)
+        self.run.setVisible(not running)
+        self.run.setEnabled(not running)
+        self.cancel.setVisible(running)
+        self.cancel.setEnabled(running)
+        self.case_table.setEnabled(not running)
 
     def job_changed(self,state):
         from .workbench import RIBBON
         if RIBBON is not None: RIBBON.sync()
         self.status.setText('Native solve • '+state)
         running=state in ('queued','running')
-        self.progress.setVisible(running)
-        self.run.setEnabled(not running); self.cancel.setEnabled(running)
-        self.cases.setEnabled(not running)
-        self.case_table.setEnabled(not running)
+        self.show_running(running)
         self.progress.setRange(0,0 if running else 1); self.progress.setValue(1 if state=='succeeded' else 0)
         if state=='succeeded':
             self.refresh()
-            if self.lower.editor is None and not self.pages.isHidden() and self.task.currentData() == 'Cases':
-                self.task.setCurrentIndex(self.task.findData('History'))
 
     def cancel_job(self):
         if self.session.job: self.session.job.cancel()
@@ -575,6 +616,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
             selected=self.session.radiation_nodes.get(self.selected, self.selected)
             if selected not in self.session.result['node_ids']: selected=None
             value=self.session.show_sample(self.time.value(),selected,self.unit.currentText())
+            self.sample_label.setText(format(value['time_s'],'.6g')+' s')
             self.status.setText('CURRENT • native result • t = '+format(value['time_s'],'.6g')+' s')
             self.legend.setText(f"{value['lower']:.4g} — {value['upper']:.4g} {value['unit']}  /  fixed scale")
             self.history.sample=self.time.value()
@@ -587,7 +629,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
             lines += ['ENERGY / J',json.dumps(value['energy'],sort_keys=True),'HEATER DUTY / fraction',json.dumps(value['duty'],sort_keys=True)]
             self.budget.setPlainText('\n'.join(lines))
         except ValueError as e:
-            self.session.clear_display(); self.refresh(); self.status.setText(diagnostic(e))
+            self.session.clear_display(); self.refresh(); self.notify(diagnostic(e))
 
     def render_spatial(self,*_):
         if self.session.spatial_view is None:return
@@ -597,6 +639,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
             view=self.session.spatial_view;descriptor=view.value
             quantity=self.overlay_mode.currentData();sample=min(self.time.value(),len(descriptor['times'])-1)
             value=view.show(quantity,sample)
+            self.sample_label.setText(format(value['time_s'],'.6g')+' s')
             self.status.setText('CURRENT • spatial field • t = '+format(value['time_s'],'.6g')+' s')
             if quantity in ('temperature','heat_flux'):
                 rows=[field_global(descriptor,quantity,i) for i in range(len(descriptor['times']))]
@@ -614,5 +657,5 @@ class ReviewPanel(QtWidgets.QDockWidget):
                 self.legend.setText(self.overlay_mode.currentText())
             self.budget.setPlainText(json.dumps(value,indent=2))
         except ValueError as e:
-            self.status.setText(diagnostic(e));self.history.points=[];self.history.update()
+            self.notify(diagnostic(e));self.history.points=[];self.history.update()
             self.legend.setText('Spatial field unavailable or stale');self.time.setEnabled(False)

@@ -20,7 +20,7 @@ changing the embedded Python environment. Select **FCST Thermal** after starting
 the pinned host. The owned native worker is built separately by the ordinary
 Windows verification driver; select that executable on the first **Solve**.
 
-## Compact ribbon and lower panel
+## Compact ribbon and feature tree
 
 Use **Project** for New, Open, Save, the analytic example, spatial model
 import, Undo and CAD reconciliation. Select a workflow to change the icon row.
@@ -36,27 +36,27 @@ vector symbol in both places.
 | Cases & Solve | Cases, New case, Settings, Solve | Cancel and control |
 | Results | Contours, History, Heat flow, Open field | Heat flux vectors, surface normals and material axes |
 
-Select a thermal entity in the left browser or in the CAD view. The inspector
-shows its identity and mapping state. Use **Edit** or double-click to edit it.
-The lower panel shares one resizable area between assignments, the case
-manager, history and heat-flow budgets. Choose a task in its header.
-**Collapse** leaves the header visible. **Expand** restores the task,
-time and units. The active case, revision, solve progress and cancellation
-remain on the left. Selecting another case clears the previous solve display.
+The [feature tree](ui-design.md) occupies the left side. Expand a folder
+and double-click a feature, or select it in the CAD view and use **Properties
+→ Edit selection**. Use **Details** for identifiers and structured values.
+**Check mappings** opens a separate assignments list.
 
-The [lower panel](ui-design.md#collapsible-lower-panel) also hosts entity
-edits, subdivision previews, region assembly, meshing and solver settings.
-For more vertical space, the project tree shares a tab strip with FreeCAD's
-Model tree when that tree is docked on the left. Collapse or switch documents
-to leave an edit pending. Starting another task in the same document brings
-the draft back. Save, Apply or Cancel restores the previous review page.
-During meshing the collapsed header includes **Cancel mesh**.
+Subdivision, meshing, assembly and settings open in movable, resizable windows.
+Use **Save** or **Apply** to commit. Escape or close discards a draft and
+stops any mesh generation in that editor. Switching documents hides a draft
+until you return. Requesting another edit brings the current one forward.
+
+In **Cases & Solve → Cases**, select a row to choose the active case.
+Changing case clears the previous solve display. Closing the case manager
+leaves an active solve running. Reopen it for progress and **Cancel solve**.
+**Results → History** and **Heat flow** share a window. Closing and reopening
+the window preserves the time sample and temperature unit.
 
 In **Properties**, Material and Optics create
 definitions. Select an existing definition and choose Edit to change it.
 Editors expose quantities with units, entity references, enumerations and inert
 structured fields. The shared contract reader validates the complete proposed
-model. Invalid edits stay in the panel with a diagnostic beside the buttons.
+model. Invalid edits stay in the editor with a diagnostic above the buttons.
 **Open analytic network** supplies an owned, geometry-free starting example.
 
 Use **Capture selected CAD face** to freeze a selected body's BREP and create its

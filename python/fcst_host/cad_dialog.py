@@ -14,7 +14,7 @@ def open_selected(part=None, *, previous=None):
     from .cad_mesher import CadMesher
     from .controller import Session
     from .widgets import diagnostic
-    from .tasks import Editor, active_dock, editing, present, form_column, scroll_page
+    from .tasks import Editor, QuantityBox, active_editor, editing, present, form_column, scroll_page
     from .workbench import show
     from fcst_app.cad_mesh import prepare
     if previous is None and editing():
@@ -23,30 +23,30 @@ def open_selected(part=None, *, previous=None):
     if len(selected)!=1 or not hasattr(selected[0],'Shape'):reject('select_one_cad_object')
     part=selected[0];dimension=3 if part.Shape.Solids else 2
     dialog=Editor()
+    from .icons import icon
     dialog.setWindowTitle('Mesh CAD thermal model  ·  '+part.Label)
     dialog.setObjectName('FCSTCadMesher');lifecycle={'closed':False}
     outer=QtWidgets.QVBoxLayout(dialog)
-    inputs=QtWidgets.QWidget()
-    columns=QtWidgets.QHBoxLayout(inputs)
+    inputs=QtWidgets.QTabWidget()
+    body=QtWidgets.QWidget()
     layout=form_column()
-    columns.addLayout(layout,1)
+    body.setLayout(layout)
+    inputs.addTab(scroll_page(body),icon('MeshCAD'),'Mesh and material')
     fields={}
     for name,label,default in [('size','Maximum mesh size (m)',.25),('density','Density (kg/m3)',2700),
             ('specific_heat','Specific heat (J/kg/K)',900),('conductivity','Conductivity (W/m/K)',200),
             ('temperature','Initial temperature (K)',300),('thickness','Shell thickness (m)',.01)]:
-        widget=QtWidgets.QDoubleSpinBox();widget.setDecimals(6);widget.setRange(.000001,1e9);widget.setValue(default)
+        widget=QuantityBox();widget.setDecimals(6);widget.setRange(.000001,1e9);widget.setValue(default)
         fields[name]=widget;layout.addRow(label,widget)
         widget.setObjectName('FCSTCad_'+name)
-    fields['thickness'].setEnabled(dimension==2)
+    if dimension==3:
+        layout.setRowVisible(fields['thickness'],False)
     conditions=QtWidgets.QPlainTextEdit();conditions.setPlainText('[]')
     conditions.setObjectName('FCSTCadConditions')
     conditions.setPlaceholderText('[{"face_ref":"Face1","kind":"temperature","value":{"value":300,"unit":"K"}}]')
-    right=QtWidgets.QVBoxLayout()
-    columns.addLayout(right,1)
     conditions.setAccessibleName('Face conditions and contacts (JSON)')
-    right.addWidget(QtWidgets.QLabel(conditions.accessibleName()))
-    right.addWidget(conditions,1)
-    outer.addWidget(scroll_page(inputs),1)
+    inputs.addTab(conditions,icon('Surface'),'Face conditions (JSON)')
+    outer.addWidget(inputs,1)
     status=QtWidgets.QLabel('Unassigned exterior faces are adiabatic.')
     buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok|QtWidgets.QDialogButtonBox.Cancel)
     buttons.button(QtWidgets.QDialogButtonBox.Ok).setText('Mesh')
@@ -65,7 +65,6 @@ def open_selected(part=None, *, previous=None):
     def reset(error):
         if dialog.job:
             discard_mesh(dialog.job)
-        dialog.progress.emit('')
         status.setText(diagnostic(error))
         dialog.job=None
         inputs.setEnabled(True)
@@ -86,8 +85,7 @@ def open_selected(part=None, *, previous=None):
                     return
                 try:
                     if job.state!='succeeded':reject(job.error or 'cad_mesher_process')
-                    dock=active_dock()
-                    if not dock or dock.editor is not dialog or not dock.isVisible():
+                    if active_editor() is not dialog or not dialog.isVisible():
                         reject('cad_source_inactive')
                     faces={f['ref']:f['id'] for f in job.source['geometry']['faces']};mapped=[]
                     for entry in boundaries:
@@ -106,7 +104,6 @@ def open_selected(part=None, *, previous=None):
                 except (ValueError, OSError, RuntimeError, ReferenceError) as error:
                     reset(error)
             status.setText('Meshing…')
-            dialog.progress.emit(status.text())
             inputs.setEnabled(False)
             buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(False)
             job.start(finished)

@@ -349,10 +349,12 @@ There is no independent requirement to implement a fixed set of full STEP-TAS co
 
 The [FCST workbench design](../docs/ui-design.md) controls the presentation
 of UX-001 through UX-009. Use the compact ribbon with Model, Properties,
-Analysis, Cases & Solve and Results, a left model browser and inspector,
-a shared collapsible lower panel and icon-labeled commands in the ribbon
-and dropdown menus. Collapsing the panel preserves the task, sample,
-units and running job, with cancellation still reachable. Preserve the
+Analysis, Cases & Solve and Results. Keep only the feature tree in the
+permanent FCST sidebar. Provide icon-labeled actions and dropdown menus.
+Open editors, assignments, case controls and result views in closable,
+resizable windows. No FCST bottom bar is present. Closing review windows
+preserves sample, units and running solves. Keep cancellation reachable
+from the menu and the case manager. Preserve the
 selection, case and camera across workflow changes. The requirements below
 govern functional scope and acceptance.
 

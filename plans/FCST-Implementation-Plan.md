@@ -1083,18 +1083,16 @@ promise is made. WP-10 owns the paired source radiation comparisons for v2.
 **UI follow-up for WP-13 and later workbench features.** Apply the
 [compact ribbon design](../docs/ui-design.md) to the Section 8 workflows.
 First route current actions through the five tabs and their menus using
-shared command IDs, icons and accessible names. Use one collapsible lower
-panel per active project for wide tasks, with an always reachable header.
-Keep progress and cancellation available when collapsed. Preserve project commands,
-selection, camera, case, validity and job controls during migration. Then
-integrate each additional workflow with its owning work package. Run the
+shared command IDs, icons and accessible names. Reserve the left sidebar
+for the feature tree alone. Remove the FCST bottom bar. Host assignments,
+case management, results, subdivision, meshing, assembly, entity edits
+and settings in resizable, document-owned windows. Keep solve cancellation
+accessible after the case manager closes. Preserve selection, camera, case,
+validity, preview, validation and Undo. Run the
 [workbench acceptance checks](../docs/ui-design.md#automated-acceptance-for-implementation)
-in the unattended installed-host harness in Debug and Release. Record new
-evidence separately from the original WP-13 baseline. Route subdivision,
-CAD meshing, assembly, entity edits and solver settings through the shared
-panel. Require `HOST-DOCKED-EDITORS` to exercise document ownership, draft
-retention, validation, preview, cancellation and the return to review.
-Preserve the existing numerical and Undo checks.
+in the installed host in Debug and Release. Require `HOST-TASK-WINDOWS`
+to cover close and reopen, field sizing, draft isolation, cancellation and
+review state. Record new evidence separately from the original WP-13 baseline.
 
 The [host implementation](../docs/freecad-workbench.md) supplies the installed
 workbench, schema-derived editors, canonical transactions and inverse Undo,

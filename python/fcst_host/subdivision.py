@@ -12,7 +12,7 @@ from fcst_app import subdivision as fd
 from fcst_app.persistence import reject
 from fcst_contracts import loads
 from .controller import Session, shape_signature
-from .tasks import Editor, editing, present, scroll_page, form_column
+from .tasks import Editor, QuantityBox, editing, present, scroll_page, form_column
 from .icons import icon
 
 
@@ -177,6 +177,8 @@ class GridPreview(W.QWidget):
 
 
 class SubdivisionDialog(Editor):
+    preferred_size = (1020, 650)
+
     def __init__(self,session,part,existing,parent):
         super().__init__(parent)
         self.setWindowTitle('Thermal subdivision')
@@ -201,17 +203,12 @@ class SubdivisionDialog(Editor):
         main.setLayout(form)
         props=form_column()
         physics.setLayout(props)
-        selectors = W.QHBoxLayout()
-        form.addRow(selectors)
         def combo(label,values,initial):
             widget=W.QComboBox()
             widget.addItems(values)
             widget.setCurrentText(initial)
-            column = W.QVBoxLayout()
-            column.addWidget(W.QLabel(label))
             widget.setAccessibleName(label)
-            column.addWidget(widget)
-            selectors.addLayout(column)
+            form.addRow(label,widget)
             return widget
         self.kind=combo('Object',list(fd.RANK) if r['source_hash'] else ['rod','plate','brick',*fd.AZIMUTH],r['kind'])
         self.kind.setEnabled(not self.editing and not part)
@@ -224,7 +221,7 @@ class SubdivisionDialog(Editor):
         for i,axis in enumerate('XYZ'):
             line=W.QHBoxLayout()
             label=W.QLabel()
-            length=W.QDoubleSpinBox()
+            length=QuantityBox()
             length.setDecimals(10)
             length.setRange(0,1e9)
             length.setValue(r['lengths_m'][i] if i<len(r['lengths_m']) else .1)
@@ -233,12 +230,12 @@ class SubdivisionDialog(Editor):
             count.setRange(1,fd.MAX_NODES)
             count.setSuffix(' nodes')
             count.setValue(int(r['counts'][i]) if i<len(r['counts']) else 2)
-            line.addWidget(label)
+            line.setSpacing(12)
             line.addWidget(length,1)
             line.addWidget(count)
-            form.addRow(line)
+            form.addRow(label,line)
             self.axes.append((label,length,count))
-        self.sweep=W.QDoubleSpinBox()
+        self.sweep=QuantityBox()
         self.sweep.setRange(.001,360)
         self.sweep.setDecimals(6)
         self.sweep.setValue(r.get('sweep_deg',360))
@@ -273,12 +270,12 @@ class SubdivisionDialog(Editor):
         self.preview=GridPreview()
         self.preview.setMinimumSize(190,125)
         split.addWidget(self.preview)
-        split.setSizes([560,480])
+        split.setSizes([570,410])
         self.values={}
         for key,label in [('density','Density (kg/m³)'),('specific_heat','Specific heat (J/kg/K)'),
                           ('conductivity','Conductivity (W/m/K)'),('temperature_K','Initial temperature (K)'),
                           ('power_W','Total uniform power (W)'),('left','X minimum (K)'),('right','X maximum (K)')]:
-            value=W.QDoubleSpinBox()
+            value=QuantityBox()
             value.setDecimals(8)
             value.setRange(-1e10 if key=='power_W' else 0,1e10)
             value.setValue(r.get(key,(r['ends_K'] or [300,400])[int(key=='right')]))
@@ -289,12 +286,12 @@ class SubdivisionDialog(Editor):
         props.insertRow(5,self.ends)
         self.origin=[]
         for axis,x in zip('XYZ',r['origin_m']):
-            field=W.QDoubleSpinBox()
+            field=QuantityBox()
             field.setRange(-1e9,1e9)
             field.setDecimals(10)
             field.setValue(x)
             field.setReadOnly(bool(r['source_hash']))
-            props.addRow('Origin '+axis+' (m)',field)
+            options.addRow('Origin '+axis+' (m)',field)
             self.origin.append(field)
         self.status=W.QLabel()
         self.status.setWordWrap(True)

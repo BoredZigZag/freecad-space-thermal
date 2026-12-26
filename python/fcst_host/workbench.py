@@ -17,8 +17,8 @@ ACTIVE = False
 
 def sync_ui():
     """Keep window-level tools bound to the active document only."""
-    from .tasks import sync_drafts
-    sync_drafts(ACTIVE)
+    from .tasks import sync_editors
+    sync_editors(ACTIVE)
     session = current()
     for item in tuple(SESSIONS.values()):
         if not item.closed and item.panel:
@@ -47,7 +47,7 @@ class Selection:
                         target,names=item.FCSTAttachment
                         if target==obj and sub in names:nodes.append(key)
                 if len(nodes)>1:
-                    session.panel.status.setText('Ambiguous review mapping • select an entity explicitly');return
+                    session.panel.notify('Ambiguous review mapping • select an entity explicitly');return
                 if len(nodes)==1:
                     session.panel.select_entity(nodes[0]);return
                 selected=session.objects.get(session.panel.selected)
@@ -67,16 +67,13 @@ def show(session):
     panel=ReviewPanel(session,Gui.getMainWindow())
     window = Gui.getMainWindow()
     window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, panel)
-    # Stacking two trees vertically consumes the space needed for a CAD
-    # preview. Preserve the host browser as a tab when it occupies this edge.
+    # Keep the two feature trees accessible without stacking them vertically.
     browser = window.findChild(QtWidgets.QDockWidget, 'Model')
     if (browser and browser.isVisible() and not browser.isFloating()
             and window.dockWidgetArea(browser) == QtCore.Qt.LeftDockWidgetArea):
         window.tabifyDockWidget(browser, panel)
-    window.addDockWidget(QtCore.Qt.BottomDockWidgetArea, panel.lower)
     sync_ui()
     panel.raise_()
-    panel.lower.raise_()
     Gui.activeDocument().activeView().viewAxonometric()
     Gui.activeDocument().activeView().fitAll()
     return panel
@@ -138,12 +135,13 @@ class Command:
         import FreeCADGui as Gui
         from .widgets import diagnostic
         from .tasks import editing
-        if self.key not in ('Cancel', 'New', 'Open', 'Example', 'SpatialModel') and editing():
+        if self.key not in ('Cancel', 'New', 'Open', 'Example', 'SpatialModel', 'Assignments',
+                            'Cases', 'History', 'Budget', 'Contours', 'Flux', 'Normals', 'Axes') and editing():
             return
         try: self.action()
         except (ValueError,OSError) as error:
             session=current()
-            if session and session.panel: session.panel.status.setText(diagnostic(error))
+            if session and session.panel: session.panel.notify(diagnostic(error))
             else: Gui.getMainWindow().statusBar().showMessage(diagnostic(error))
 
 
@@ -177,15 +175,16 @@ def save_project():
     if path:
         path=Path(path).with_suffix('.fcst')
         current().save(path.with_suffix('.FCStd'),path)
-        current().panel.status.setText('Saved • host and portable project synchronized')
+        current().panel.notify('Saved • host and portable project synchronized')
 
 
 def add_entity(kind):
     from .widgets import EntityEditor
     session=current()
-    if not session.panel.lower.resume():
+    from .tasks import editing, present
+    if not editing():
         entity = template(kind,session.store.snapshot())
-        return session.panel.lower.begin(EntityEditor(session, entity), 'Add_'+kind)
+        return present(EntityEditor(session, entity), 'Add_'+kind)
 
 
 def capture_surface():

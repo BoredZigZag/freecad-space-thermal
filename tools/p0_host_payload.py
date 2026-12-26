@@ -24,7 +24,9 @@ def check(folder, wait, rejects, worker):
         editor.commit()
         assert editor.result() == QtWidgets.QDialog.Accepted, editor.error.text()
         editor.deleteLater()
-    panel.cases.setCurrentIndex(panel.cases.findData(CASE))
+    panel.open_task('Cases')
+    panel.case_table.setCurrentCell(next(row for row in range(panel.case_table.rowCount())
+                                         if panel.case_table.item(row,0).data(QtCore.Qt.UserRole)==CASE),0)
     assert session.case_id == CASE
     expected_hash = semantic_hash(session.store.snapshot())
     session.save(folder/'p0.FCStd', folder/'p0.fcst')
@@ -36,6 +38,7 @@ def check(folder, wait, rejects, worker):
     panel.worker = worker
     assert session.case_id == CASE
     assert semantic_hash(session.store.snapshot()) == expected_hash
+    panel.open_task('Cases')
     QtTest.QTest.mouseClick(panel.run, QtCore.Qt.LeftButton)
     wait(lambda: session.job is not None and session.job.state not in ('queued', 'running'))
     assert session.job.state == 'succeeded', session.job.state
@@ -59,10 +62,12 @@ def check(folder, wait, rejects, worker):
     assert 'radiation in W' in panel.budget.toPlainText()
     # A change of case must not relabel the previous case's contours or history.
     assert result['case_id'] == CASE
-    panel.cases.setCurrentIndex(0)
+    panel.case_table.setCurrentCell(0,0)
     assert session.result is None and not panel.history.points and not panel.time.isEnabled()
     rejects(lambda: session.load_result(result_id), 'result_case_mismatch')
-    panel.cases.setCurrentIndex(panel.cases.findData(CASE))
+    panel.open_task('Cases')
+    panel.case_table.setCurrentCell(next(row for row in range(panel.case_table.rowCount())
+                                         if panel.case_table.item(row,0).data(QtCore.Qt.UserRole)==CASE),0)
     session.load_result(result_id)
     panel.refresh()
     assert panel.time.isEnabled()

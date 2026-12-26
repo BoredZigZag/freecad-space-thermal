@@ -95,28 +95,35 @@ def main():
         assert editor.value()==templates[kind]
         editor.close()
     panel.select_entity(original['entities'][1]['id'])
-    previous=panel.pages.currentWidget()
-    panel.fold.click()
+    from fcst_host.tasks import active_editor
     Gui.runCommand('FCST_Edit')
-    editor=panel.lower.editor
-    assert isinstance(editor,EntityEditor) and editor.isVisible() and not editor.isWindow()
+    editor=active_editor()
+    assert isinstance(editor,EntityEditor) and editor.isVisible() and editor.isWindow() and not editor.isModal()
     before_invalid=session.store.snapshot()['revision']
     editor.fields['temperature'][1].setText('-1'); editor.fields['temperature'][2].setCurrentText('K')
     editor.commit(); assert editor.error.text() and session.store.snapshot()['revision']==before_invalid
-    panel.fold.click()
-    assert panel.pages.isHidden()
+    assert editor.fields['temperature'][1].height()>=30
+    assert editor.width()>=540 and editor.height()>=400
+    Gui.activateWorkbench('PartWorkbench')
+    assert editor.isHidden()
+    Gui.activateWorkbench('FCSTWorkbench')
     Gui.runCommand('FCST_Settings')
-    assert panel.lower.editor is editor and editor.isVisible()
+    assert active_editor() is editor and editor.isVisible()
     assert editor.fields['temperature'][1].text()=='-1' and editor.error.text()
     editor.fields['temperature'][1].setText('36.85'); editor.fields['temperature'][2].setCurrentText('degC')
     editor.commit(); assert editor.result()==QtWidgets.QDialog.Accepted
     node=next(e for e in session.store.snapshot()['entities'] if e['id']==review.uid(4))
     assert abs(normalize(node)['temperature']['value']-310)<1e-12
-    assert panel.lower.editor is None and panel.pages.currentWidget() is previous and panel.pages.isHidden()
-    panel.fold.click()
+    assert active_editor() is None
+    Gui.runCommand('FCST_Edit')
+    trial=active_editor()
+    trial.fields['temperature'][1].setText('12')
+    revision=session.store.snapshot()['revision']
+    QtTest.QTest.keyClick(trial,QtCore.Qt.Key_Escape)
+    assert active_editor() is None and session.store.snapshot()['revision']==revision
     Gui.runCommand('FCST_Settings')
-    options=panel.lower.editor
-    assert isinstance(options,SettingsEditor) and not options.isWindow()
+    options=active_editor()
+    assert isinstance(options,SettingsEditor) and options.isWindow()
     options.fields['samples'].setText('21'); options.commit()
     assert options.result()==QtWidgets.QDialog.Accepted
     passed('HOST-EDITORS')
@@ -134,7 +141,11 @@ def main():
     ribbon=workbench.RIBBON
     window=Gui.getMainWindow()
     assert window.dockWidgetArea(panel)==QtCore.Qt.LeftDockWidgetArea
-    assert window.dockWidgetArea(panel.lower)==QtCore.Qt.BottomDockWidgetArea
+    assert panel.widget() is panel.tree and panel.tree.columnCount()==1
+    assert not any(w.objectName().startswith('FCST') and window.dockWidgetArea(w)==QtCore.Qt.BottomDockWidgetArea
+                   for w in window.findChildren(QtWidgets.QDockWidget))
+    assert not any(w.isVisible() for w in panel.windows.values())
+    assert panel.assignments.rowCount()==0
     assert ribbon.isVisible() and ribbon.tabs.count()==5
     assert set(ribbon.actions_by_id)==set(ribbon.commands)
     for name,action in ribbon.actions_by_id.items():
@@ -153,7 +164,13 @@ def main():
         assert menu.actions()==[ribbon.actions_by_id[name] for name in extra]
     assert prior==(session.store.snapshot()['revision'],session.case_id,panel.selected)
     assert camera==Gui.activeDocument().activeView().getCamera()
+    ribbon.actions_by_id['Assignments'].trigger()
+    mappings=panel.windows['Assignments']
+    assert mappings.isVisible() and mappings.isWindow() and panel.assignments.rowCount()==len(original['entities'])
+    mappings.close()
     ribbon.actions_by_id['Cases'].trigger()
+    manager=panel.windows['Cases']
+    assert manager.isWindow() and not manager.isModal() and not mappings.isVisible()
     assert panel.case_table.isVisible()
     QtTest.QTest.mouseClick(panel.run,QtCore.Qt.LeftButton)
     wait(lambda:session.job is not None and session.job.state not in ('queued','running'))
@@ -165,25 +182,23 @@ def main():
     panel.time.setValue(10); panel.unit.setCurrentText('degC')
     assert panel.history.points==review.display(result,10,review.uid(4),'degC')['history']
     ribbon.actions_by_id['Budget'].trigger()
+    results=panel.windows['Results']
+    assert panel.budget.isVisible() and results.isWindow() and manager.isVisible()
+    results.close()
+    assert results.isHidden() and manager.isVisible()
+    ribbon.actions_by_id['Budget'].trigger()
     assert panel.budget.isVisible()
-    panel.fold.click()
-    QtWidgets.QApplication.processEvents()
-    assert panel.pages.isHidden() and panel.fold.isVisible()
-    compact_height=panel.lower.height()
-    panel.fold.click()
-    QtWidgets.QApplication.processEvents()
-    assert panel.budget.isVisible() and panel.lower.height()>compact_height
     assert panel.time.value()==10 and panel.unit.currentText()=='degC'
+    assert panel.sample_label.text()==format(result['samples'][10]['time_s'],'.6g')+' s'
     assert session.store.snapshot()['revision']==prior[0] and panel.selected==prior[2]
     ribbon.actions_by_id['History'].trigger()
     assert panel.history.isVisible()
-    panel.fold.click()
+    manager.close()
     Gui.activateWorkbench('PartWorkbench')
-    assert ribbon.isHidden() and panel.isHidden() and panel.lower.isHidden()
+    assert ribbon.isHidden() and panel.isHidden() and results.isHidden()
     Gui.activateWorkbench('FCSTWorkbench')
-    assert ribbon.isVisible() and panel.isVisible() and panel.lower.isVisible()
-    assert panel.pages.isHidden() and panel.time.value()==10
-    panel.fold.click()
+    assert ribbon.isVisible() and panel.isVisible() and results.isVisible()
+    assert not manager.isVisible() and not mappings.isVisible() and panel.time.value()==10
     passed('HOST-SOLVE')
     session.save(folder/'solved.FCStd',folder/'solved.fcst')
     reopened=Session.open(folder/'solved.fcst',folder/'reopened')
@@ -192,7 +207,10 @@ def main():
     App.setActiveDocument(session.doc.Name)
     job=NativeJob(session,panel.worker); session.job=job
     job.changed.connect(panel.job_changed); panel.job_changed(job.state); job.start()
-    panel.fold.click()
+    panel.open_task('Cases')
+    manager.close()
+    assert job.state in ('queued','running')
+    ribbon.actions_by_id['Cases'].trigger()
     assert panel.cancel.isVisible() and panel.cancel.isEnabled() and panel.progress.isVisible()
     cancellation_started=time.perf_counter()
     QtTest.QTest.mouseClick(panel.cancel,QtCore.Qt.LeftButton)
@@ -200,7 +218,7 @@ def main():
     assert job.state=='cancelled'
     wait(lambda:job.process.state()==QtCore.QProcess.NotRunning)
     assert job.state=='cancelled'
-    panel.fold.click()
+    manager.close()
     assert panel.history.isVisible()
     passed('HOST-CANCEL')
     race=NativeJob(session,panel.worker);session.job=race;race.start()
@@ -244,15 +262,15 @@ def main():
     # Build a reference model through workbench commands and editor controls only.
     Gui.runCommand('FCST_New')
     built=workbench.current(); built.panel.worker=panel.worker
-    assert panel.lower.isHidden() and built.panel.lower.isVisible()
+    assert panel.isHidden() and results.isHidden() and built.panel.tree.isVisible()
     assert workbench.RIBBON is ribbon
     passed('HOST-COMPACT-RIBBON')
     def add(kind,changes=None):
         Gui.runCommand('FCST_Add_'+kind)
-        dialogs=[w for w in built.panel.lower.findChildren(EntityEditor) if w.isVisible()]
+        dialogs=[w for w in window.findChildren(EntityEditor) if w.isVisible()]
         assert len(dialogs)==1
         dialog=dialogs[0]
-        assert dialog is built.panel.lower.editor and not dialog.isWindow()
+        assert dialog is active_editor() and dialog.isWindow()
         if changes: changes(dialog)
         identifier=dialog.entity['id']; dialog.commit()
         assert dialog.result()==QtWidgets.QDialog.Accepted,dialog.error.text()
@@ -271,6 +289,7 @@ def main():
     add('load',heating)
     controls=SettingsEditor(built,built.panel);controls.fields['mode'].setCurrentText('steady');controls.commit()
     assert controls.result()==QtWidgets.QDialog.Accepted
+    built.panel.open_task('Cases')
     QtTest.QTest.mouseClick(built.panel.run,QtCore.Qt.LeftButton)
     wait(lambda:built.job is not None and built.job.state not in ('queued','running'))
     assert built.job.state=='succeeded',built.job.state
@@ -295,6 +314,7 @@ def main():
     Gui.Selection.clearSelection();Gui.Selection.addSelection(body,'Face1')
     assert built.panel.selected==free_id
     assert built.doc.getObject('FCSTMapping_'+free_id.replace('-','')).Shape.Length>1000
+    built.panel.open_task('Cases')
     QtTest.QTest.mouseClick(built.panel.run,QtCore.Qt.LeftButton)
     wait(lambda:built.job.state not in ('queued','running'))
     assert built.job.state=='succeeded'
@@ -424,12 +444,13 @@ def main():
     exec(compile((Path(os.environ['FCST_HOST_ROOT'])/'tools/cad_acceptance_payload.py').read_text(encoding='utf-8'),
                  'cad_acceptance_payload.py','exec'),namespace)
     namespace['check'](folder,wait,passed,os.environ['FCST_HOST_WORKER'])
-    passed('HOST-DOCKED-EDITORS')
+    passed('HOST-TASK-WINDOWS')
     session.close();App.closeDocument(session.doc.Name)
     mark('final_render')
     session=Session.open(folder/'solved.fcst',folder/'render-reopened')
     panel=workbench.show(session);panel.select_entity(review.uid(4));panel.time.setValue(10)
     QtWidgets.QApplication.processEvents(); QtTest.QTest.qWait(100)
+    panel.open_task('History')
     image=panel.history.grab().toImage()
     assert image.width()>=300 and image.height()>=100
     red,green,blue_channel=rgb_planes(image)

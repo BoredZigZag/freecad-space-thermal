@@ -11,7 +11,7 @@ from fcst_contracts import loads
 from .controller import shape_signature
 from .subdivision import from_shape
 from .icons import icon
-from .tasks import Editor, editing, present, scroll_page
+from .tasks import Editor, QuantityBox, editing, present, scroll_page
 
 
 def signature(shape):
@@ -123,6 +123,8 @@ def region_shapes(doc,files):
 
 
 class AssemblyDialog(Editor):
+    preferred_size = (840, 560)
+
     def __init__(self,session,selection,parent=None):
         super().__init__(parent)
         self.setWindowTitle('Thermal regions and interfaces')
@@ -174,11 +176,12 @@ class AssemblyDialog(Editor):
         button('Build groups and review interfaces',self.group,build)
         page=W.QWidget()
         self.tabs.addTab(scroll_page(page),icon('Bind'),'Assembly')
-        columns=W.QHBoxLayout(page)
-        layout=W.QVBoxLayout()
-        columns.addLayout(layout,1)
+        layout=W.QVBoxLayout(page)
+        layout.setSpacing(12)
+        layout.addWidget(W.QLabel('Available ports'))
         self.ports=W.QPlainTextEdit()
         self.ports.setReadOnly(True)
+        self.ports.setPlaceholderText('Add a lump or plate to see its connection points.')
         self.ports.setMinimumHeight(68)
         layout.addWidget(self.ports,1)
         bar=W.QHBoxLayout()
@@ -188,18 +191,23 @@ class AssemblyDialog(Editor):
             field.setAccessibleName(name)
             field.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             field.setMinimumContentsLength(10)
-        self.coefficient=W.QDoubleSpinBox()
+        self.coefficient=QuantityBox()
         self.coefficient.setDecimals(6)
         self.coefficient.setRange(.000001,1e9)
         self.coefficient.setValue(1)
         self.coefficient.setSuffix(' W/K')
-        for field in (self.left,self.right,self.coefficient):
-            bar.addWidget(field)
+        for title,field in [('From',self.left),('To',self.right),('Conductance',self.coefficient)]:
+            bar.addWidget(W.QLabel(title))
+            bar.addWidget(field,1)
         button('Add link',self.link,bar)
         self.editor=W.QPlainTextEdit()
         self.editor.setObjectName('FCSTAssemblyRecipe')
         self.editor.setAccessibleName('Assembly recipe (JSON)')
-        columns.addWidget(self.editor,1)
+        advanced=W.QWidget()
+        self.tabs.addTab(advanced,icon('More'),'Recipe (JSON)')
+        raw=W.QVBoxLayout(advanced)
+        raw.addWidget(self.editor,1)
+        button('Check recipe and update ports',self.preview,raw)
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         button('Add lump',lambda:self.add(fd.recipe('body',[.001],[],mode='lumped')),bar)
@@ -332,7 +340,7 @@ class AssemblyDialog(Editor):
                 field.clear()
                 for text,value in options:
                     field.addItem(text,value)
-            self.ports.setPlainText('\n'.join(text+'  '+json.dumps(val) for text,val in options))
+            self.ports.setPlainText('\n'.join(text for text,_ in options))
             view=assembly.preview(self.session.store,self.doc,self.revision,self.captures)
             self.status.setText(f"{view['regions']} CAD regions   {view['physical_nodes']} manual nodes   "
                                 f"{view['fem_nodes']} FEM nodes   {view['capacity_J_K']:.6g} J/K   {view['power_W']:.6g} W")
@@ -373,11 +381,13 @@ def open_regions():
         workbench.show(session)
     dialog=AssemblyDialog(session,selection)
     if new:
-        def cancel():
+        def cancel(result):
+            if result != W.QDialog.Rejected:
+                return
             import FreeCAD as App
             if (not session.closed and session.doc.Name in workbench.SESSIONS
                     and session.store.snapshot()['revision']==0):
                 session.close()
                 App.closeDocument(session.doc.Name)
-        dialog.rejected.connect(cancel)
+        dialog.finished.connect(cancel)
     return present(dialog,'Regions')

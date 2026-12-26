@@ -100,7 +100,7 @@ or surface using the official host bundle's Gmsh 4.15.0. The closed profile uses
 first-order tet4 solids or tri3 shells, Delaunay algorithms, one thread, a fixed
 seed and explicit mesh-size bounds. It accepts constant region material cards;
 the native input separately supports the qualified temperature-dependent laws.
-The lower panel accepts SI material values and explicit `FaceN` temperature, total
+The mesh window accepts SI material values and explicit `FaceN` temperature, total
 power, surface flux or convection conditions, and paired face contacts.
 Unassigned exterior faces are adiabatic. Native mesh/result APIs display
 exterior faces of volume meshes.

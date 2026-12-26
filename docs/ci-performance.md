@@ -1,5 +1,26 @@
 # CI execution and public download caches
 
+## Tree and task windows
+
+[Foundation run 51894808456](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51894808456)
+took 800 s from the first job start through the gate. The unit job took
+113 s, Windows Debug 654 s, the gate 27 s and gaps 6 s. Release (369 s)
+and Embree (646 s) ran in parallel. Both Windows configurations used warm
+caches on four logical CPUs, with three Debug and two Release jobs.
+The drivers took 592.891 s and 306.875 s. Debug spatial discretization
+led at 294.843 s. Radiation took 281.875 s. Host acceptance took 247.125 s
+in Debug and led Release at 167.297 s. Compared with the preceding run,
+several independent Debug stages grew together while Release stayed close.
+A single pair cannot isolate a UI cost.
+
+The workbench can avoid rebuilding hidden assignment cells on every tree
+refresh. In one warm installed FreeCAD process, six alternating pairs each
+refreshed a four-entity model 25 times and opened the assignments once.
+Both paths displayed four rows. Populating the hidden table at each refresh
+took a median 98.40 ms (93.83–111.89). Populating it on demand took 92.27 ms
+(88.45–95.95). This measures repeated UI refreshes only. Keep the existing
+numerical, rendering and installation checks and the timing baseline.
+
 ## Compact ribbon and lower panel
 
 The [passing pre-change run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51852881393)

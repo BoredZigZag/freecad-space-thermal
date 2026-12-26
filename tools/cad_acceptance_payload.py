@@ -136,24 +136,23 @@ def check(folder,wait,passed,worker):
     import FreeCADGui as Gui
     from PySide6 import QtCore,QtWidgets,QtTest
     from fcst_host.cad_dialog import open_selected
-    from fcst_host.tasks import active_dock
+    from fcst_host.tasks import active_editor
     from fcst_host import workbench
     App.setActiveDocument(doc.Name);Gui.Selection.clearSelection();Gui.Selection.addSelection(solid)
     dialog=open_selected();dialog.findChild(QtWidgets.QDoubleSpinBox,'FCSTCad_size').setValue(.5)
-    assert active_dock().editor is dialog and not dialog.isWindow()
+    assert active_editor() is dialog and dialog.isWindow()
+    assert dialog.findChild(QtWidgets.QDoubleSpinBox,'FCSTCad_size').height()>=30
     dialog.findChild(QtWidgets.QPlainTextEdit,'FCSTCadConditions').setPlainText('{}')
     dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok).click()
-    assert dialog.job is None and active_dock().editor is dialog and dialog.isVisible()
+    assert dialog.job is None and active_editor() is dialog and dialog.isVisible()
     before_mesh={obj.Name for obj in doc.Objects}
     dialog.findChild(QtWidgets.QPlainTextEdit,'FCSTCadConditions').setPlainText('[]')
     dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok).click()
     job=dialog.job
-    dock=active_dock()
-    dock.fold.click()
-    assert job.state=='running' and dock.stop.isVisible() and dock.message.text()
-    dock.stop.click()
+    assert job.state=='running' and dialog.isVisible()
+    dialog.close()
     wait(lambda:job.notified)
-    assert job.state=='cancelled' and active_dock() is None and App.ActiveDocument==doc
+    assert job.state=='cancelled' and active_editor() is None and App.ActiveDocument==doc
     assert {obj.Name for obj in doc.Objects}==before_mesh
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(solid)
@@ -164,8 +163,6 @@ def check(folder,wait,passed,worker):
     outcome=[];dialog.finished.connect(outcome.append)
     ticks=[];timer=QtCore.QTimer();timer.timeout.connect(lambda:ticks.append(True));timer.start(1)
     button=dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok)
-    # FreeCAD animates the transition from the folded dock. The button is
-    # marked visible before it has a hit area.
     wait(lambda:button.visibleRegion().contains(button.rect().center()))
     assert button.isVisible() and button.isEnabled()
     QtTest.QTest.mouseClick(button,QtCore.Qt.LeftButton)
@@ -192,7 +189,7 @@ def check_subdivision(folder,wait,worker):
     from fcst_host import workbench
     from fcst_host.controller import Session
     from fcst_host.subdivision import from_shape,open_dialog
-    from fcst_host.tasks import active_dock
+    from fcst_host.tasks import active_editor
     from fcst_host.widgets import NativeJob
     assert from_shape(Part.makePlane(400,300))['kind']=='plate'
     assert from_shape(Part.makeCylinder(20,60))['mode']=='lumped'
@@ -207,23 +204,21 @@ def check_subdivision(folder,wait,worker):
     trial=open_dialog()
     trial.mode.setCurrentText('Automatic FEM')
     trial.ok.click()
-    mesh=active_dock().editor
-    assert mesh.objectName()=='FCSTCadMesher' and not mesh.isWindow()
+    mesh=active_editor()
+    assert mesh.objectName()=='FCSTCadMesher' and mesh.isWindow()
     mesh.reject()
-    assert active_dock() is None and App.ActiveDocument==doc
+    assert active_editor() is None and App.ActiveDocument==doc
     dialog=open_dialog()
-    dock=active_dock()
-    assert dock.editor is dialog and not dialog.isWindow()
+    assert active_editor() is dialog and dialog.isWindow()
+    assert dialog.axes[0][1].height()>=30 and dialog.axes[0][2].height()>=30
     assert dialog.kind.currentText()=='brick' and dialog.mode.currentText()=='Manual'
     for row,count in zip(dialog.axes,[4,3,2]):
         row[2].setValue(count)
     assert dialog.preview.view['physical_nodes']==24 and len(dialog.preview.view['links'])==46
-    dock.fold.click()
     other=App.newDocument('OtherSource')
-    assert dock.isHidden() and active_dock() is None
+    assert dialog.isHidden() and active_editor() is None
     App.setActiveDocument(doc.Name)
-    assert active_dock() is dock and dock.pages.isHidden()
-    dock.fold.click()
+    assert active_editor() is dialog and dialog.isVisible()
     assert dialog.preview.isVisible() and dialog.preview.view['physical_nodes']==24
     App.closeDocument(other.Name)
     dialog.ends.setChecked(True)
@@ -318,6 +313,7 @@ def check_regions(folder):
     from fcst_host import workbench
     from fcst_host.controller import Session
     import FreeCADGui as Gui
+    from fcst_host.tasks import active_editor
     from fcst_host.regions import open_regions, capture, reconcile, regions
     from fcst_app.persistence import PersistenceError
     def fails(fn,code):
@@ -353,7 +349,7 @@ def check_regions(folder):
     for obj in selection:
         Gui.Selection.addSelection(obj)
     dialog=open_regions()
-    assert session.panel.lower.editor is dialog and not dialog.isWindow()
+    assert active_editor() is dialog and dialog.isWindow()
     dialog.measure(False)
     assert dialog.table.rowCount()==3,dialog.status.text()
     dialog.group()
@@ -383,6 +379,7 @@ def check_mixed(folder,wait,worker):
     from fcst_host import workbench
     from fcst_host.controller import Session
     from fcst_host.widgets import NativeJob
+    from fcst_host.tasks import active_editor
     from fcst_host.regions import open_regions
     from fcst_app.subdivision import generate
     from fcst_app.persistence import PersistenceError
@@ -393,7 +390,7 @@ def check_mixed(folder,wait,worker):
     session=Session.create(folder/'mixed',thermal_input=value)
     workbench.show(session)
     dialog=open_regions()
-    assert session.panel.lower.editor is dialog and not dialog.isWindow()
+    assert active_editor() is dialog and dialog.isWindow()
     dialog.doc=doc
     dialog.write()
     assert dialog.commit_button.isEnabled(),dialog.status.text()
