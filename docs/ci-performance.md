@@ -19,8 +19,11 @@ All four sizes, three seeds and three refinements matched on every field
 except time and peak memory. Million-facet build times went from 29.821,
 44.744 and 31.913 s to 28.378, 28.399 and 28.108 s. A concurrent local
 build affected the second pair. Smaller sizes included slowdowns, including
-0.338 to 0.512 s at 50 subdivisions. Retain the simpler shared calculation
-and the existing CI baseline. These measurements cannot predict total CI time.
+0.338 to 0.512 s at 50 subdivisions. The
+[trial run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52006452942)
+passed both Windows builds but correctly rejected the changed fixture digest
+at timing aggregation. Restore the original fixture and keep the baseline
+unchanged. These measurements cannot predict total CI time.
 
 ## Structured inputs and heat-flow review
 
