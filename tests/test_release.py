@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile, ZipInfo
 
-from fcst_tools.release import (ASSETS, asset_manifest, encoded, files_in_zip,
+from fcst_tools.release import (ASSETS, INSTALL, NATIVE, asset_manifest, digest, encoded, files_in_zip,
                                 install_archive, read_assets, zip_files)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -16,6 +16,90 @@ from release_candidate import lifecycle
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_sparse_review_pages_and_stale_field(self):
+        from fcst_app.arrays import libraries
+        from fcst_app.persistence import Package, PersistenceError
+        from fcst_app.sparse_review import FIELD, MESH, SparseReview
+        from fcst_host.review import uid
+        from release_review import project
+        _, np = libraries()
+        ids = np.zeros((3, 16), dtype="u1")
+        ids[:, 6], ids[:, 8], ids[:, 15] = 64, 128, [16, 17, 18]
+        offsets = np.array([0, 3, 4, 6], dtype="<u8")
+        indices = np.array([0, 1, 2, 1, 2, 1], dtype="<u8")
+        model = project(ids, offsets, indices, [300, 310, 320])
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "review.fcst"
+            path.write_bytes(model.zip_bytes())
+            view = SparseReview(path)
+            pages = list(view.pages("nodes", 2))
+            self.assertEqual([p["next_offset"] for p in pages], [2, None])
+            self.assertEqual(pages[0]["columns"]["link_count"], [2, 0])
+            self.assertEqual(pages[1]["columns"]["temperature_K"], [320])
+            self.assertEqual(view.page("links", 1, 2)["columns"], {"source": [0, 2], "target": [2, 1]})
+            self.assertEqual(view.page("links", 3)["columns"]["target"], [])
+            for args in [("nodes", -1), ("nodes", 4), ("links", 0, 0), ("nodes", 0, 1025),
+                         ("links", True), ("nodes", 0, 1, 1), ("unknown", 0)]:
+                with self.assertRaisesRegex(PersistenceError, "sparse_review_query"):
+                    view.page(*args)
+            changed = dict(model.model, assumptions=["changed"])
+            stale = Package.create(changed, [(uid(4), "mesh", MESH, model.files[MESH], []),
+                                             (uid(5), "result", FIELD, model.files[FIELD], [uid(4)])])
+            path.write_bytes(stale.zip_bytes())
+            with self.assertRaisesRegex(PersistenceError, "sparse_review_stale"):
+                SparseReview(path)
+            indices[3] = 0
+            path.write_bytes(project(ids, offsets, indices, [300, 310, 320]).zip_bytes())
+            with self.assertRaisesRegex(PersistenceError, "sparse_review_mapping"):
+                SparseReview(path)
+
+    def test_performance_requires_complete_review_and_reference_identity(self):
+        from check_release_gate import POLICY, ROOT, load, performance_holds
+        policy = load(POLICY)
+        candidate, worker = "a" * 40, "b" * 64
+        reference = load(ROOT / policy["reference_hardware"])["hardware"]
+        data = dict(schema_version=2, candidate=candidate, worker_sha256=worker, subject_sha256="c"*64,
+                    workload_sha256=digest((ROOT / "engine/tests/release_subject.cpp").read_bytes()),
+                    reference_hardware=True, hardware_sha256=digest(encoded(reference)),
+                    application_peak_commit_bytes=100, application_inspection=5, large_application_paging=1,
+                    ui_acknowledgement_seconds=1,
+                    sparse=dict(candidate=candidate, configuration="Release", nodes=100000, links=1000000,
+                                nonzeros=2100000, maximum_error_K=1e-8, solve_seconds=60,
+                                peak_worker_commit_bytes=16*1024**3),
+                    review=dict(nodes=100000, links=1000000, page_size=1024, pages={"nodes":98,"links":977},
+                                topology_sha256=policy["topology_sha256"], project_sha256="d"*64, field_sha256="e"*64))
+        self.assertEqual(performance_holds(data, candidate, worker, policy), [])
+        held = dict(data, hardware_sha256="0"*64, application_inspection=5.01,
+                    large_application_paging=float("nan"), ui_acknowledgement_seconds=True)
+        self.assertEqual(performance_holds(held, candidate, worker, policy),
+                         ["reference_hardware", "inspection", "ui_acknowledgement", "large_application_paging"])
+        for change in [dict(sparse=dict(data["sparse"], candidate="c"*40)),
+                       dict(review=dict(data["review"], pages={"nodes":98,"links":976})),
+                       dict(review=dict(data["review"], topology_sha256="0"*64)),
+                       dict(sparse=dict(data["sparse"], maximum_error_K=2e-8))]:
+            with self.assertRaises(ValueError):
+                performance_holds(data | change, candidate, worker, policy)
+
+    def test_rollback_requires_matching_assets_and_disconnection(self):
+        from check_release_gate import check_rollback
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            assets = {name: zip_files({NATIVE: b"prior"}) for name in ASSETS}
+            prior = asset_manifest("1"*40, "0.1.0", assets)
+            for name, raw in assets.items():
+                (root / name).write_bytes(raw)
+            (root / "release-manifest.json").write_bytes(encoded(prior))
+            checks = [dict(phase=phase, status="passed", worker_sha256=digest(b"prior"),
+                           workbench_sha256=prior["assets"][INSTALL["workbench"]])
+                      for phase in ("before", "restored")]
+            receipt = dict(schema_version=2, previous_candidate=prior["candidate"], previous_assets=prior["assets"],
+                           status="passed", network="no_up_adapter_before_or_after", prior_checks=checks)
+            check_rollback(receipt, root, "2"*40)
+            for change in [dict(status="rehearsed"), dict(network="unchecked"), dict(prior_checks=checks[:1]),
+                           dict(previous_assets=dict.fromkeys(ASSETS, "0"*64)), dict(previous_candidate="2"*40)]:
+                with self.assertRaisesRegex(ValueError, "release_rollback_binding"):
+                    check_rollback(receipt | change, root, "2"*40)
+
     def test_archive_rejects_ambiguous_windows_entries(self):
         for names in (("../x",), ("a/x", "A/y"), ("a", "a/x"), ("folder/NUL.txt",),
                       ("folder:stream",), ("folder/word. ",)):

@@ -31,6 +31,12 @@ def main() -> int:
     inspect = commands.add_parser("project-inspect")
     inspect.add_argument("path")
     inspect.add_argument("--previous", action="store_true")
+    page = commands.add_parser("project-page")
+    page.add_argument("path")
+    page.add_argument("kind", choices=["nodes", "links"])
+    page.add_argument("--offset", type=int, default=0)
+    page.add_argument("--limit", type=int, default=1024)
+    page.add_argument("--sample", type=int, default=0)
     migrate = commands.add_parser("project-migrate")
     migrate.add_argument("source")
     migrate.add_argument("destination")
@@ -73,6 +79,9 @@ def main() -> int:
             elif args.command == "qualify":
                 from fcst_tools.p0 import write_report
                 result = write_report(Path(args.reports), Path(args.report))
+            elif args.command == "project-page":
+                from fcst_app.sparse_review import SparseReview
+                result = SparseReview(args.path).page(args.kind, args.offset, args.limit, args.sample)
             elif args.command == "project-inspect":
                 package = recover_package(args.path, previous=args.previous)
                 result = {"project_id": package.model["project_id"], "revision": package.model["revision"],

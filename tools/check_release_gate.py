@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 import traceback
@@ -44,7 +45,18 @@ def performance_holds(data, candidate, worker, policy):
     sparse = data["sparse"]
     if (sparse["nodes"], sparse["links"], sparse["nonzeros"]) != (100_000, 1_000_000, 2_100_000):
         raise ValueError("release_performance_workload")
-    if not 0 <= sparse["maximum_error_K"] <= 1e-8:
+    reference = load(ROOT / policy["reference_hardware"])["hardware"]
+    review = data["review"]
+    if (data["schema_version"] != 2 or sparse["candidate"] != candidate
+            or sparse["configuration"] != "Release"
+            or (review["nodes"], review["links"], review["page_size"]) != (100_000, 1_000_000, 1024)
+            or review["pages"] != {"nodes": 98, "links": 977}
+            or review["topology_sha256"] != policy["topology_sha256"]
+            or any(not re.fullmatch("[a-f0-9]{64}", value) for value in
+                   (review["project_sha256"], review["field_sha256"], data["subject_sha256"]))
+            or type(data["application_peak_commit_bytes"]) is not int or data["application_peak_commit_bytes"] <= 0):
+        raise ValueError("release_review_binding")
+    if type(sparse["maximum_error_K"]) not in (int, float) or not 0 <= sparse["maximum_error_K"] <= 1e-8:
         raise ValueError("release_performance_oracle")
     disposition = policy["approved_performance_dispositions"]
     holds = []
@@ -56,7 +68,7 @@ def performance_holds(data, candidate, worker, policy):
                                and approved.get("observed") == value and approved.get("decision")):
             holds.append(case)
 
-    if data["reference_hardware"] is not True:
+    if data["reference_hardware"] is not True or data["hardware_sha256"] != digest(encoded(reference)):
         holds.append("reference_hardware")
     check("sparse_solution_time", sparse["solve_seconds"], limits["sparse_solve_seconds"])
     check("sparse_peak_memory", sparse["peak_worker_commit_bytes"], limits["sparse_peak_worker_commit_bytes"])
@@ -66,21 +78,35 @@ def performance_holds(data, candidate, worker, policy):
     return holds
 
 
-def check_offline(offline, manifest, worker):
+def check_rollback(offline, previous, candidate):
+    prior, assets = read_assets(previous)
+    worker = digest(files_in_zip(assets[INSTALL["engine"]])[NATIVE])
+    expected = [{"phase": phase, "worker_sha256": worker, "status": "passed",
+                 "workbench_sha256": prior["assets"][INSTALL["workbench"]]}
+                for phase in ("before", "restored")]
+    if (offline.get("schema_version") != 2 or offline.get("status") != "passed"
+            or offline.get("network") != "no_up_adapter_before_or_after"
+            or prior["candidate"] == candidate or offline.get("previous_candidate") != prior["candidate"]
+            or offline.get("previous_assets") != prior["assets"] or offline.get("prior_checks") != expected):
+        raise ValueError("release_rollback_binding")
+
+
+def check_offline(offline, manifest, worker, previous):
     from cache_downloads import wheel_hashes
 
+    check_rollback(offline, previous, manifest["candidate"])
     pinned_host = load(ROOT / "ci/host-profile.json")["platforms"]["Windows"]["sha256"]
     hdf5_wheels = wheel_hashes([ROOT / "ci/requirements.lock"])[("h5py", "3.12.1")]
     if ((offline.get("candidate"), offline.get("assets")) != (manifest["candidate"], manifest["assets"])
-            or offline.get("previous_candidate") in {None, manifest["candidate"]}
-            or set(offline.get("previous_assets", {})) != set(manifest["assets"])
             or offline.get("host_sha256") != pinned_host or offline.get("host_hdf5_wheel_sha256") not in hdf5_wheels
-            or offline.get("network") != "no_up_adapter_before_or_after"
             or any(offline.get(key) != "passed" for key in
                    ("status", "migration", "minimum_reader", "uninstall", "rollback"))):
         raise ValueError("release_offline_binding")
     native, host, mcp = (offline[key] for key in ("native", "workbench", "mcp"))
-    if (native["build"]["engine"] != "fcst_native"
+    backend = native["backends"]["backend"]
+    if (native["build"]["engine"] != "fcst_native" or native["backends"]["status"] != "passed"
+            or backend["execution_mode"] != "fcst_native" or backend["external_reference"] is not False
+            or backend["source_revision"] != manifest["candidate"] or backend["linear"] != "fcst_sparse_lu"
             or native["build"]["source_revision"] != manifest["candidate"]
             or native["isolation"]["app_container"] is not True
             or native["isolation"]["network_denied"] is not True
@@ -95,7 +121,7 @@ def check_offline(offline, manifest, worker):
     assess_mcp(mcp, manifest["candidate"], worker)
 
 
-def gate(directory, reports, offline, performance, security, q2):
+def gate(directory, reports, offline, performance, security, q2, previous):
     manifest, assets = read_assets(directory)
     candidate = revision()
     if manifest["candidate"] != candidate:
@@ -108,7 +134,9 @@ def gate(directory, reports, offline, performance, security, q2):
     established = foundation(reports)
     if established["gate"]["status"] != "passed" or established["candidate"] != candidate:
         raise ValueError("release_foundation_binding")
-    check_offline(offline, manifest, worker)
+    check_offline(offline, manifest, worker, previous)
+    if performance["sparse"]["compiler_version"] != offline["native"]["build"]["compiler_version"]:
+        raise ValueError("release_performance_compiler")
     if (security.get("candidate") != candidate or security.get("status") != "passed"
             or security.get("sanitizer") != "msvc-address" or security.get("valid_controls") != 1
             or security.get("malformed_cases") != 11):
@@ -132,6 +160,12 @@ def gate(directory, reports, offline, performance, security, q2):
             "performance_sha256": digest(encoded(performance)), "q2_sha256": digest(encoded(q2)) if q2 else None,
             "q1": "held" if holds else "passed", "q2": "passed" if q2_ready else "held",
             "performance_holds": holds, "offline_profiles": policy["offline_profiles"],
+            "measurements": {key: measured[key] for key in (
+                "hardware_sha256", "workload_sha256", "subject_sha256", "application_inspection",
+                "large_application_paging", "application_peak_commit_bytes", "ui_acknowledgement_seconds")},
+            "sparse": {key: measured["sparse"][key] for key in (
+                "compiler_version", "configuration", "nodes", "links", "nonzeros",
+                "solve_seconds", "peak_worker_commit_bytes", "maximum_error_K")},
             "radiation_scaling": radiation,
             "publication": "ready" if release_version and q2_ready and not holds else "held"}
 
@@ -178,7 +212,7 @@ def publish(directory, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("assets", "foundation", "offline", "performance", "security", "report", "logs"):
+    for name in ("assets", "previous", "foundation", "offline", "performance", "security", "report", "logs"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--q2", type=Path)
     parser.add_argument("--reproduced-worker", type=Path)
@@ -188,7 +222,7 @@ def main():
     try:
         args.report.unlink(missing_ok=True)
         report = gate(args.assets, args.foundation, load(args.offline), load(args.performance), load(args.security),
-                      load(args.q2) if args.q2 else None)
+                      load(args.q2) if args.q2 else None, args.previous)
         scanner = Scanner(load(POLICY_PATH))
         scanner.scan(args.report.name, encoded(report))
         if scanner.findings:

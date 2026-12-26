@@ -134,6 +134,7 @@ def validate():
     assert any("release_candidate.py build" in step.get("run", "") for step in release_steps)
     assert any("release_candidate.py smoke" in step.get("run", "") for step in release_steps)
     assert any("check_release_security.py" in step.get("run", "") for step in release_steps)
+    assert any("check_release_performance.py" in step.get("run", "") for step in release_steps)
     assert any("cache_downloads.py prepare --lock ci/requirements.lock --lock ci/mcp-requirements.lock"
                in step.get("run", "") for step in release_steps), "Release job restores the unit wheel cache"
     uploads = [i for i, step in enumerate(release_steps) if step.get("uses", "").startswith("actions/upload-artifact@")]
@@ -141,7 +142,7 @@ def validate():
     upload = release_steps[uploads[0]]
     clear = release_steps[uploads[0] - 1]
     paths = [".local/wp19/assets/release-manifest.json", ".local/wp19/assets/asset-clearance.json",
-             ".local/wp19/smoke.json", ".local/wp19/security.json"]
+             ".local/wp19/smoke.json", ".local/wp19/security.json", ".local/wp19/performance.json"]
     assert (upload["if"] == "success() && steps.clear.outcome == 'success'" and clear["id"] == "clear"
             and upload["with"]["path"].splitlines() == paths
             and clear["run"] == "python tools/publication_preflight.py" + "".join(" --file " + path for path in paths))

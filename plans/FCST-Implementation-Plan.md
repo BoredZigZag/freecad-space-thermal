@@ -32,6 +32,11 @@ manifests, observations, requests, results and rendered reports local.
 
 ## 1. Boundaries and decisions to establish first
 
+For WP-19, run the release tests and candidate workflow. TST-021 scans
+the portable inspection sources, test inputs, bounded performance receipt,
+CI measurements, outgoing history, approved identities and final PR text.
+Keep native field dumps, project files and installation logs local.
+
 For WP-16.1 through WP-16.3, TST-021 covers the exact plan, requirement
 tables, validation changes, GitHub issue and Project fields, PR prose and
 scalar timing summaries. Run `python tools/check_planning.py` and the delivery

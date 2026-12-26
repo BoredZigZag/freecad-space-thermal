@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 #include "fcst/thermal_steady.hpp"
+#include "fcst/build_info.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <numeric>
+#include <string_view>
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc!=1 && (argc!=2 || std::string_view(argv[1])!="--export-review")) return 2;
   using namespace fcst::thermal;
   using Clock=std::chrono::steady_clock;
   constexpr std::size_t nodes=100000, neighbors=10, links=nodes*neighbors;
@@ -58,7 +62,22 @@ int main() {
     error=std::max(error,std::abs(result.solution[a]-expected[a]));
   }
   if (error>1e-8) return 1;
-  std::cout<<std::setprecision(17)<<"{\"nodes\":"<<nodes<<",\"links\":"<<links
+  // Retain the solved field outside the timed interval for the application check.
+  if (argc==2) {
+    std::ofstream field("solution.f64",std::ios::binary);
+    field.write(reinterpret_cast<const char*>(result.solution.data()),
+                static_cast<std::streamsize>(nodes*sizeof(double)));
+    field.close();
+    if (!field) return 1;
+  }
+  std::cout<<std::setprecision(17)<<"{\"candidate\":\""<<FCST_SOURCE_REVISION
+           <<"\",\"compiler_version\":\""<<FCST_COMPILER_VERSION<<"\",\"configuration\":\""
+#ifdef NDEBUG
+           <<"Release"
+#else
+           <<"Debug"
+#endif
+           <<"\",\"nodes\":"<<nodes<<",\"links\":"<<links
            <<",\"nonzeros\":"<<matrix.sparsity()->nonzeros()
            <<",\"maximum_error_K\":"<<error<<",\"solve_seconds\":"
            <<std::chrono::duration<double>(end-start).count()<<"}\n";

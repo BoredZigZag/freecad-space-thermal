@@ -1,5 +1,27 @@
 # CI execution and public download caches
 
+## WP-19 portable sparse review
+
+[Foundation run 51986078409](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51986078409)
+spanned 735 s from first job start to gate completion. Units took 107 s,
+Debug 607 s, the gate 17 s and intervening gaps 4 s. Embree (590 s) and
+Release (382 s) overlapped. Both Windows caches were warm. Three Debug
+and two Release jobs on four logical CPUs took 540.969 and 319.781 s in
+the drivers. Debug radiation led at 282.765 s. Spatial and host warnings
+tracked CPU work (253.187 and 212.922 s elapsed, 247.844 and 215.500 CPU
+seconds). Release host led at 175.188 s. The release workflow reuses the
+first build's core for the benchmark while retaining the independent rebuild.
+
+The four facets of each plate cell share the same coordinate suffix. Three
+alternating local MSVC Debug pairs (Visual Studio 2022, one process at a
+time) compared constructing the suffix once per cell with once per facet.
+All four sizes, three seeds and three refinements matched on every field
+except time and peak memory. Million-facet build times went from 29.821,
+44.744 and 31.913 s to 28.378, 28.399 and 28.108 s. A concurrent local
+build affected the second pair. Smaller sizes included slowdowns, including
+0.338 to 0.512 s at 50 subdivisions. Retain the simpler shared calculation
+and the existing CI baseline. These measurements cannot predict total CI time.
+
 ## Structured inputs and heat-flow review
 
 [Foundation run 51966730282](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51966730282)

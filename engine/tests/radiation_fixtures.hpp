@@ -18,7 +18,8 @@ inline std::vector<Facet> plates(std::size_t subdivisions=1) {
     double x=static_cast<double>(i)*step,y=static_cast<double>(j)*step;
     auto offset=fs.size(); square(fs,"lower",0,{x,y,0},{step,0,0},{0,step,0});
     square(fs,"upper",1,{x,y+step,1},{step,0,0},{0,-step,0});
-    for(auto k=offset;k<fs.size();++k) fs[k].id+="-"+std::to_string(i)+"-"+std::to_string(j);
+    const auto suffix="-"+std::to_string(i)+"-"+std::to_string(j);
+    for(auto k=offset;k<fs.size();++k) fs[k].id+=suffix;
   }
   return fs;
 }
