@@ -253,6 +253,10 @@ class ProjectStore:
 
     @staticmethod
     def _payload(operation, payload):
+        if operation == "sparse.apply":
+            from .sparse import validate_edit
+            validate_edit(payload)
+            return deepcopy(payload)
         if operation == "assembly.apply":
             from .assembly import validate
             validate(payload)
@@ -417,7 +421,18 @@ class ProjectStore:
                         or plan["scopes"] != sorted(set(scopes))):
                     reject("invalid_plan")
             before = state["model"]
-            if operation == "assembly.apply":
+            if operation == "sparse.apply":
+                from .sparse import mesh, edited
+                entity = mesh(before)
+                if entity is None:
+                    reject("sparse_mesh")
+                files = {a[2]: a[3] for a in self._artifacts()}
+                updated, raw = edited(before, files[entity["artifact"]["path"]], payload)
+                path = updated["artifact"]["path"]
+                if path not in files:
+                    self._insert_artifact(state, str(uuid.uuid5(uuid.UUID(project_id), path)), "mesh", path, raw)
+                after = self._edit(state, "changes.apply", {"upsert": [updated], "delete": []})
+            elif operation == "assembly.apply":
                 from .assembly import CAPTURES, prepare
                 existing = self._artifacts()
                 files = {a[2]:a[3] for a in existing}

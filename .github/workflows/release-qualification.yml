@@ -10,6 +10,14 @@ on:
       - 'tools/check_host.py'
       - 'tools/host_acceptance_payload.py'
       - 'python/fcst_tools/release.py'
+      - 'python/fcst_app/sparse_review.py'
+      - 'python/fcst_app/sparse.py'
+      - 'python/fcst_app/persistence.py'
+      - 'python/fcst_app/store.py'
+      - 'python/fcst_cli/__main__.py'
+      - 'python/fcst_cli/solve.py'
+      - 'python/fcst_host/**'
+      - 'tests/test_release.py'
       - 'engine/worker/**'
       - 'engine/tests/release_subject.cpp'
       - 'CMakeLists.txt'
@@ -47,11 +55,13 @@ jobs:
         run: python tools/release_candidate.py build --assets .local/wp19/assets --logs .local/wp19/build
       - name: Exercise installed candidate independently of the host
         run: python tools/release_candidate.py smoke --assets .local/wp19/assets --logs .local/wp19/smoke --report .local/wp19/smoke.json
+      - name: Exercise the sparse solve and portable application pages
+        run: python tools/check_release_performance.py --build-dir .local/wp19/build/first/build --worker .local/wp19/build/first/install/bin/fcst-worker.exe --logs .local/wp19/performance --report .local/wp19/performance.json
       - name: Verify the native parser with MSVC AddressSanitizer
         run: python tools/check_release_security.py --logs .local/wp19/security --report .local/wp19/security.json
       - name: Clear exact bounded receipts
         id: clear
-        run: python tools/publication_preflight.py --file .local/wp19/assets/release-manifest.json --file .local/wp19/assets/asset-clearance.json --file .local/wp19/smoke.json --file .local/wp19/security.json
+        run: python tools/publication_preflight.py --file .local/wp19/assets/release-manifest.json --file .local/wp19/assets/asset-clearance.json --file .local/wp19/smoke.json --file .local/wp19/security.json --file .local/wp19/performance.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: success() && steps.clear.outcome == 'success'
         with:
@@ -61,6 +71,7 @@ jobs:
             .local/wp19/assets/asset-clearance.json
             .local/wp19/smoke.json
             .local/wp19/security.json
+            .local/wp19/performance.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30

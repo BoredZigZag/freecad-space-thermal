@@ -3,14 +3,45 @@
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import traceback
 
 from profile_support import ROOT, revision
 from release_candidate import digest, failure_code, release_build, write
+
+
+def check_network_corpus(worker, env, folder):
+    header = struct.pack("<8sII", b"FCSTNET1", 2, 1)
+    nodes = struct.pack("<12d", 0, 0, 0, 0, 1, 300, 1, 0, 0, 5, 0, 0)
+    edge = struct.pack("<IId", 0, 1, 2)
+    control = header + nodes + edge
+    malformed = [
+        b"", b"!" + control[1:], header[:15], control[:-1], control + b"!",
+        header[:8] + struct.pack("<II", 100001, 1),
+        header[:8] + struct.pack("<II", 2, 1000001),
+        header + nodes + struct.pack("<IId", 0, 2, 1),
+        header + nodes + struct.pack("<IId", 0, 0, 1),
+        header + nodes + struct.pack("<IId", 0, 1, -1),
+        header + nodes[:24] + struct.pack("<d", math.nan) + nodes[32:] + edge,
+        header + bytes(48) + nodes[48:] + edge,
+    ]
+    for index, raw in enumerate([control, *malformed]):
+        result = subprocess.run([str(worker), "--thermal-sparse-steady"], input=raw, cwd=worker.parent,
+                                capture_output=True, timeout=20, env=env)
+        (folder / f"network-{index}.log").write_bytes(result.stderr)
+        if result.stderr or result.returncode != (1 if index else 0) or (index and result.stdout):
+            raise ValueError("release_sanitizer_network")
+        if not index:
+            magic, a, b = struct.unpack("<8sdd", result.stdout)
+            if magic != b"FCSTSOL1" or not (abs(a-305) <= 1e-8 and abs(b-307.5) <= 1e-8):
+                raise ValueError("release_sanitizer_control")
+    return {"network_malformed_cases": len(malformed), "network_valid_controls": 1,
+            "network_corpus_sha256": digest(b"".join(struct.pack("<I", len(r)) + r for r in malformed))}
 
 
 def check(folder):
@@ -44,6 +75,7 @@ def check(folder):
                 or json.loads(result.stdout)["status"] != ("failed" if index else "passed")):
             raise ValueError("release_sanitizer_corpus")
     return {"candidate": candidate, "sanitizer": "msvc-address",
+            **check_network_corpus(worker, env, folder),
             "corpus_sha256": digest(b"".join(len(raw).to_bytes(8, "big") + raw for raw in malformed)),
             "malformed_cases": len(malformed), "valid_controls": 1, "status": "passed"}
 

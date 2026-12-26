@@ -146,6 +146,8 @@ class Package:
         for record in records:
             name = record["artifact"]["path"]
             suffix = Path(name).suffix.lower()
+            if name.startswith("results/sparse/") and suffix == ".fcstt" and record["role"] != "result":
+                reject("storage_format")
             if record['role'] == 'mission':
                 from .radiation_case import validate_mission_artifact
                 validate_mission_artifact(self.files[name], self.model, record, self.manifest['model_artifact_id'])
@@ -171,6 +173,24 @@ class Package:
                 continue
             # Original sources are inert exact bytes, regardless of their suffix.
             if record["role"] in {"source_original", "source_dependency"}:
+                continue
+            if record["role"] == "mesh" and suffix == ".fcsts":
+                from .sparse import decode, reference
+                if not check_arrays or reference(self.files[name]) != record["artifact"]:
+                    reject("sparse_mesh")
+                decode(self.files[name])
+                array_metadata[name] = {"role": "conduction_mesh"}
+                continue
+            if record["role"] == "result" and suffix == ".fcstt":
+                from .sparse import MAX_NODES, numpy
+                data = self.files[name]
+                if (not check_arrays or not re.fullmatch(r"results/sparse/[0-9a-f]{64}/[0-9]{1,16}/[0-9a-f]{64}\.fcstt", name)
+                        or data[:8] != b"FCSTSOL1" or len(data) % 8 or not 16 <= len(data) <= 8*(MAX_NODES+1)):
+                    reject("sparse_result")
+                np = numpy()
+                values = np.frombuffer(data, "<f8", offset=8)
+                if not np.isfinite(values).all() or (values < 0).any():
+                    reject("sparse_result")
                 continue
             if record["role"] == "mesh" and suffix not in {".h5", ".hdf5"}:
                 reject("storage_format")
@@ -214,6 +234,9 @@ class Package:
                 metadata = array_metadata.get(entity["artifact"]["path"])
                 if not metadata or metadata["role"] != entity["role"] + "_mesh":
                     reject("storage_format")
+                if entity["artifact"]["path"].endswith(".fcsts"):
+                    from .sparse import mesh
+                    mesh(self.model)
         if "audit/state.json" in self.files:
             if next(r for r in records if r["artifact"]["path"] == "audit/state.json")["role"] != "audit":
                 reject("storage_format")

@@ -47,7 +47,7 @@ def release_build(candidate, folder, *, sanitize=False):
     folder.mkdir()
     build = folder / "build"
     run([cmake, "--preset", "windows-release", "-B", str(build),
-         "-DFCST_SOURCE_REVISION=" + candidate, "-DBUILD_TESTING=OFF",
+         "-DFCST_SOURCE_REVISION=" + candidate, "-DBUILD_TESTING=" + ("OFF" if sanitize else "ON"),
          "-DFCST_SANITIZERS=" + ("ON" if sanitize else "OFF")],
         ROOT, folder / "configure.log", timeout=120)
     run([cmake, "--build", str(build), "--config", "Release", "--target", "fcst-worker",

@@ -46,6 +46,11 @@ def check(worker, report, *, installed_addon=None, installed_host=None, runtime=
         _, _, _, command = host_smoke.provision()
         installed_host = command.with_name('FreeCAD.exe')
     policy=json.loads((ROOT/'ci/host-acceptance.json').read_bytes())
+    # A restored pre-profile add-on still runs its complete original suite.
+    legacy = (worker_candidate is not None and worker_candidate != candidate
+              and installed_addon is not None and not (installed_addon/'fcst_app/sparse.py').exists())
+    if legacy:
+        policy['required_cases'].remove('HOST-SPARSE-STEADY')
     profile=json.loads((ROOT/'ci/host-profile.json').read_bytes())
     folder=(workspace or ROOT/'.local/wp13')/uuid.uuid4().hex; folder.mkdir(parents=True)
     (folder/'tmp').mkdir()
@@ -77,6 +82,7 @@ def check(worker, report, *, installed_addon=None, installed_host=None, runtime=
         FCST_HOST_WORKER=str(worker),QT_QPA_PLATFORM='windows',QT_OPENGL='desktop',OMP_NUM_THREADS='1',
         TEMP=str(folder/'tmp'),TMP=str(folder/'tmp'))
     for key in ('PYTHONPATH','PYTHONHOME'): env.pop(key,None)
+    env['FCST_TEST_SPARSE'] = '0' if legacy else '1'
     if runtime is not None:
         env['FCST_HOST_RELEASE_RUNTIME']=str(runtime)
         for key in ('USERPROFILE','FREECAD_USER_HOME','APPDATA','LOCALAPPDATA'):

@@ -215,7 +215,8 @@ class Session:
                     break
         if session.spatial_id is not None and session.spatial_view is None:reject('review_configuration')
         # Portable projection is rebuilt. No package-supplied Python or host path runs.
-        candidates = [] if session.spatial_view is not None else [d for d in store.state()['derived'] if d['kind'] == 'solve' and not d['stale']]
+        candidates = [] if session.spatial_view is not None or session.network is not None else [
+            d for d in store.state()['derived'] if d['kind'] == 'solve' and not d['stale']]
         for item in reversed(candidates):
             try:
                 session.load_result(item['id'])
@@ -241,6 +242,13 @@ class Session:
         assert_thread()
         with self.projection():
             model = self.store.snapshot()
+            from fcst_app import sparse
+            self.network = None
+            if sparse.mesh(model):
+                files = {a[2]: a[3] for a in self.store._artifacts()}
+                self.network = sparse.Network(model, files.__getitem__).restore(files)
+                self.case_id = self.network.case_id
+                self.options["mode"] = "steady"
             root = self.doc.getObject('FCSTAnalysis')
             if root is None:
                 root = ObjectsFem.makeAnalysis(self.doc, 'FCSTAnalysis')
@@ -429,6 +437,15 @@ class Session:
         self.store.mark_host_dirty()
         revision = self.store.snapshot()['revision'] if expected_revision is None else expected_revision
         outcome = review.change(self.store, entity, expected_revision=revision)
+        return self._project_edit(outcome)
+
+    def edit_network(self, revision, field, index, value):
+        from fcst_app import sparse
+        assert_thread()
+        if self.diverged or self.root.FCSTModelHash != semantic_hash(self.store.snapshot()):
+            reject("host_reconciliation_required")
+        outcome = sparse.apply(self.store, revision, field, index, value)
+        self.store.mark_host_dirty()
         return self._project_edit(outcome)
 
     def assemble(self, doc, expected_revision, captures=None):

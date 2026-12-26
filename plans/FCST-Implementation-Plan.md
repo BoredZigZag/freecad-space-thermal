@@ -32,6 +32,15 @@ manifests, observations, requests, results and rendered reports local.
 
 ## 1. Boundaries and decisions to establish first
 
+For WP-19, run the release tests and candidate workflow. TST-021 scans
+the editable steady network sources, synthetic input generators, parser
+tests, bounded application solve and inspection receipts,
+CI measurements, outgoing history, approved identities and final PR text.
+Keep raw networks, native field dumps, project files and installation logs local.
+The candidate workflow must edit, solve and reopen the full network through
+the CLI and run both parser corpora. Installed host checks must verify an
+edit, solve, save, reopen, invalidation and undo above the JSON limit.
+
 For WP-16.1 through WP-16.3, TST-021 covers the exact plan, requirement
 tables, validation changes, GitHub issue and Project fields, PR prose and
 scalar timing summaries. Run `python tools/check_planning.py` and the delivery
