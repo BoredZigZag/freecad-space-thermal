@@ -3,6 +3,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import stat
+import struct
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -16,6 +17,67 @@ from release_candidate import lifecycle
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_sparse_network_input_boundaries(self):
+        from fcst_app import sparse
+        from fcst_app.persistence import PersistenceError
+        from fcst_contracts import MAX_BYTES
+        self.assertEqual(MAX_BYTES, 1048576)
+        nodes = [[0, 0, 0, 0, 1, 300], [1, 0, 0, 5, 0, 0]]
+        for links in ([[1, 0, 1]], [[0, 1, 1]]*2, [[0, 2, 1]], [[0, 1, 0]],
+                      [[0, 0.5, 1]], [[0, 1, float("nan")]]):
+            with self.assertRaises(PersistenceError):
+                sparse.create(nodes, links)
+        for n, m in [(100001, 0), (2, 1000001), (0, 0)]:
+            with self.assertRaisesRegex(PersistenceError, "sparse_size"):
+                sparse.create(range(n), range(m))
+        package = sparse.create(nodes, [[0, 1, 2]])
+        view = sparse.Network(package.model, package.files.__getitem__)
+        for raw in (view.raw[:-1], view.raw+b"!", b"!" + view.raw[1:]):
+            with self.assertRaises(PersistenceError):
+                sparse.decode(raw)
+        self.assertEqual(view.page("nodes")["columns"]["link_count"], [1, 0])
+        self.assertEqual(view.page("nodes", 1, 1)["columns"]["first_link"], [1])
+        with self.assertRaises(PersistenceError):
+            view.page("links", limit=1025)
+        with self.assertRaises(PersistenceError):
+            view.request("wrong-case")
+        floating = sparse.create([nodes[0], [1, 0, 0, 0, 0, 0]], [])
+        with self.assertRaisesRegex(PersistenceError, "sparse_unanchored"):
+            sparse.Network(floating.model, floating.files.__getitem__).accept(struct.pack("<8sdd", b"FCSTSOL1", 300, 0))
+
+    def test_sparse_network_result_and_revision(self):
+        from fcst_app import sparse
+        from fcst_app.persistence import PersistenceError
+        from fcst_app.store import ProjectStore
+        package = sparse.create([[0, 0, 0, 0, 1, 300], [1, 0, 0, 5, 0, 0]], [[0, 1, 2]])
+        view = sparse.Network(package.model, package.files.__getitem__)
+        raw = struct.pack("<8sdd", b"FCSTSOL1", 305, 307.5)
+        with TemporaryDirectory() as folder, ProjectStore.create(Path(folder)/"project.db", package=package) as store:
+            for invalid in (raw[:-1], raw+b"!", b"!" + raw[1:], raw[:16] + struct.pack("<d", float("nan")),
+                            raw[:16] + struct.pack("<d", 306)):
+                with self.assertRaises(PersistenceError):
+                    view.attach(store, invalid, "a"*64)
+                self.assertIsNone(view.temperatures)
+            view.attach(store, raw, "a"*64)
+            view.attach(store, raw, "a"*64)
+            self.assertEqual(len(store.state()["derived"]), 1)
+            self.assertEqual(view.page("nodes")["columns"]["temperature_K"], [305, 307.5])
+            for field, index, value in [("power_W", 2, 1), ("sink_W_K", 0, -1), ("conductance_W_K", 0, 0)]:
+                with self.assertRaises(PersistenceError):
+                    sparse.apply(store, 0, field, index, value)
+            sparse.apply(store, 0, "power_W", 1, 10)
+            self.assertTrue(store.state()["derived"][0]["stale"])
+            stale = sparse.Network(package.model, package.files.__getitem__)
+            with self.assertRaisesRegex(PersistenceError, "stale_result"):
+                stale.attach(store, raw, "a"*64)
+            self.assertIsNone(stale.temperatures)
+            with self.assertRaisesRegex(PersistenceError, "stale_revision"):
+                sparse.apply(store, 0, "power_W", 1, 5)
+            saved = store.export_package()
+            changed = sparse.Network(saved.model, saved.files.__getitem__).restore(saved.files)
+            self.assertIsNone(changed.temperatures)
+            self.assertEqual(changed.rows[1, 3], 10)
+
     def test_subdivision_evidence_binds_both_windows_profiles(self):
         from check_release_gate import ROOT, SUBDIVISION, load, subdivision_receipts
         with TemporaryDirectory() as folder:
@@ -87,7 +149,10 @@ class ReleaseTests(unittest.TestCase):
         policy = load(POLICY)
         candidate, worker = "a" * 40, "b" * 64
         reference = load(ROOT / policy["reference_hardware"])["hardware"]
-        data = dict(schema_version=2, candidate=candidate, worker_sha256=worker, subject_sha256="c"*64,
+        data = dict(schema_version=3, candidate=candidate, worker_sha256=worker, subject_sha256="c"*64,
+                    application=dict(worker_sha256=worker, input_bytes=20800016, revision=1,
+                                     input_sha256=policy["network_sha256"], maximum_error_K=1e-8,
+                                     solve_seconds=60, inspection_seconds=5, paging_seconds=1),
                     workload_sha256=digest((ROOT / "engine/tests/release_subject.cpp").read_bytes()),
                     reference_hardware=True, hardware_sha256=digest(encoded(reference)),
                     application_peak_commit_bytes=100, application_inspection=5, large_application_paging=1,
@@ -103,6 +168,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(performance_holds(held, candidate, worker, policy),
                          ["reference_hardware", "inspection", "ui_acknowledgement", "large_application_paging"])
         for change in [dict(sparse=dict(data["sparse"], candidate="c"*40)),
+                       dict(application={}), dict(application=dict(data["application"], worker_sha256="d"*64)),
+                       dict(application=dict(data["application"], maximum_error_K=2e-8)),
                        dict(review=dict(data["review"], pages={"nodes":98,"links":976})),
                        dict(review=dict(data["review"], topology_sha256="0"*64)),
                        dict(sparse=dict(data["sparse"], maximum_error_K=2e-8))]:

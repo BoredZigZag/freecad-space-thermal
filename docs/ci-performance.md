@@ -1,5 +1,24 @@
 # CI execution and public download caches
 
+## WP-19 editable network
+
+[Foundation run 52008271501](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52008271501)
+took 623 s from first job start through gate completion. Units, Debug and
+aggregation took 85, 508 and 25 s with 5 s of gaps. Release (383 s) and
+Embree (568 s) overlapped. With warm caches and four logical CPUs the
+three-job Debug driver took 445.313 s and two-job Release took 319.579 s.
+Debug radiation led at 221.641 s. The fixture experiment below ruled out
+changing that workload. Debug spatial and host took 200.125 and 183.719 s
+against 194.422 and 177.453 CPU seconds. Release host took 170.453 s.
+
+The new CLI solve runs in the parallel release workflow. Repeated searches
+on a strided million-link column risk copying the column for every node
+page. Three alternating local Python/NumPy pairs on the same in-memory
+graph measured first-link offsets and counts across all 98 pages. Searching
+per page took 303, 265 and 275 ms. Indexing once, including index construction,
+took 16, 15 and 14 ms. Every offset and count matched. This comparison
+isolates paging work and excludes startup, solving and file I/O.
+
 ## WP-19 portable sparse review
 
 [Foundation run 51986078409](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51986078409)

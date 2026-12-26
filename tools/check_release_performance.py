@@ -41,12 +41,14 @@ def check(subject, worker, logs):
     if rejected.returncode != 1:
         raise ValueError("release_capacity_limit")
     application = {}
-    run([sys.executable, str(ROOT / "tools/release_review.py")], logs, logs / "review.json",
-        env=env, timeout=120, resources=application)
+    run([sys.executable, str(ROOT / "tools/release_review.py"), str(worker)], logs, logs / "review.json",
+        env=env, timeout=240, resources=application)
     review = load(logs / "review.json")
-    if review["review"]["topology_sha256"] != load(ROOT / "ci/release-qualification.json")["topology_sha256"]:
+    policy = load(ROOT / "ci/release-qualification.json")
+    if (review["review"]["topology_sha256"] != policy["topology_sha256"]
+            or review["application"]["input_sha256"] != policy["network_sha256"]):
         raise ValueError("release_review_topology")
-    return {"schema_version": 2, "candidate": revision(), "worker_sha256": digest(worker.read_bytes()),
+    return {"schema_version": 3, "candidate": revision(), "worker_sha256": digest(worker.read_bytes()),
             "subject_sha256": digest(subject.read_bytes()),
             "workload_sha256": digest((ROOT / "engine/tests/release_subject.cpp").read_bytes()),
             "hardware_sha256": digest(encoded(hardware_profile)), "reference_hardware": hardware_profile == reference,

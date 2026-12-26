@@ -15,7 +15,7 @@ class SparseReview:
     """Each row starts with its own vertex, then the other ends of its links."""
 
     def __init__(self, path):
-        package = Package.open(path)
+        package = path if isinstance(path, Package) else Package.open(path)
         records = {r["artifact"]["path"]: r for r in package.manifest["artifacts"]}
         meshes = [e for e in package.model["entities"] if e["kind"] == "mesh"
                   and e["role"] == "conduction" and e["artifact"]["path"] == MESH]

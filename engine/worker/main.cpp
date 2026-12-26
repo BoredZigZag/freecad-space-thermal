@@ -10,6 +10,7 @@
 #include "fcst/spatial.hpp"
 #include "fcst/fluid.hpp"
 #include "offline_probe.hpp"
+#include "sparse_steady.hpp"
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -27,6 +28,12 @@ int main(int argc, char* argv[]) {
     return fcst::run_worker(argv[2], argv[3]);
   }
   const std::string_view operation=argc>=2?argv[1]:"";
+  if (argc==2 && operation=="--thermal-sparse-steady") {
+#ifdef _WIN32
+    if (_setmode(_fileno(stdin), _O_BINARY)==-1 || _setmode(_fileno(stdout), _O_BINARY)==-1) return 2;
+#endif
+    return fcst::bulk::solve();
+  }
   if ((argc == 3 && operation == "--contract") ||
       (argc == 2 && (operation == "--environment-transient" || operation == "--spatial-evaluate" ||
        operation == "--radiation-evaluate" || operation == "--radiation-steady" || operation == "--radiation-beam" ||

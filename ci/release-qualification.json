@@ -5,6 +5,7 @@
   "source_version_major": 1,
   "reference_hardware": "ci/numerical-reference.json",
   "topology_sha256": "d4ca2d46ad1c76763e1ef83e6439b1a15d554fc62c7773d089a0f3167f0f14cf",
+  "network_sha256": "0c06617c6616bcd1d0e89a26541f9499a7091808145d93e59e803f6edabd1e2e",
   "limits": {
     "inspection_seconds": 5,
     "ui_acknowledgement_seconds": 1,

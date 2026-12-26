@@ -196,11 +196,18 @@ class NativeJob(QtCore.QObject):
         if session.diverged or session.check_bindings(): reject('host_reconciliation_required')
         if not self.worker.is_file(): reject('worker_unavailable')
         self.model = session.store.snapshot()
-        from fcst_app.radiation_case import read_case_mission
-        mission = read_case_mission(session.store._manifest(), self.model, session.case_id,
-                                    session.read_artifact) if session.case_id else None
-        self.flag, self.input = review.request(self.model, session.options, session.case_id, session.thermal_input,
-                                               read_mesh=session.read_artifact, mission=mission)
+        self.network = session.network
+        if self.network is not None:
+            from fcst_app.sparse import FLAG
+            if self.model != self.network.model:
+                reject("stale_revision")
+            self.flag, self.input = FLAG, self.network.request(session.case_id)
+        else:
+            from fcst_app.radiation_case import read_case_mission
+            mission = read_case_mission(session.store._manifest(), self.model, session.case_id,
+                                        session.read_artifact) if session.case_id else None
+            self.flag, self.input = review.request(self.model, session.options, session.case_id, session.thermal_input,
+                                                   read_mesh=session.read_artifact, mission=mission)
         self.worker_hash = sha256(self.worker.read_bytes()).hexdigest()
         self.id = str(uuid.uuid4()); self.state = 'queued'; self.output = bytearray(); self.error_bytes = 0
         session.store.db.execute('CREATE TABLE IF NOT EXISTS host_runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, revision INTEGER NOT NULL, worker_sha256 TEXT NOT NULL)')
@@ -237,7 +244,8 @@ class NativeJob(QtCore.QObject):
         if self.state != 'queued': return
         self.update('running')
         if self.state != 'running': return
-        self.process.write(encode(self.input)); self.process.closeWriteChannel()
+        self.process.write(self.input if self.network is not None else encode(self.input))
+        self.process.closeWriteChannel()
 
     def read_output(self):
         self.output.extend(bytes(self.process.readAllStandardOutput()))
@@ -257,9 +265,14 @@ class NativeJob(QtCore.QObject):
             self.update('failed'); return
         try:
             if sha256(self.worker.read_bytes()).hexdigest()!=self.worker_hash:reject('worker_changed')
-            value = loads(bytes(self.output))
-            result_id = review.attach_result(self.session.store,value,self.model,self.input,self.worker_hash)
-            self.session.load_result(result_id)
+            if self.network is not None:
+                if self.session.network is not self.network or self.session.diverged:
+                    reject("stale_result")
+                self.network.attach(self.session.store, bytes(self.output), self.worker_hash)
+            else:
+                value = loads(bytes(self.output))
+                result_id = review.attach_result(self.session.store,value,self.model,self.input,self.worker_hash)
+                self.session.load_result(result_id)
             self.update('succeeded')
         except (ValueError,OSError):
             self.update('rejected')
@@ -458,7 +471,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.case_table.blockSignals(True)
         model = self.session.store.snapshot()
         self.windows['Cases'].setWindowTitle('Case manager  ·  Revision '+str(int(model['revision'])))
-        cases = [('Network',self.session.options['mode'],None)]
+        cases = [] if self.session.network else [('Network',self.session.options['mode'],None)]
         if self.selected not in self.session.objects: self.selected = None
         expanded = {self.tree.topLevelItem(i).text(0):self.tree.topLevelItem(i).isExpanded()
                     for i in range(self.tree.topLevelItemCount())}
@@ -511,6 +524,12 @@ class ReviewPanel(QtWidgets.QDockWidget):
             self.history.points=[]; self.history.update(); self.budget.clear()
             self.sample_label.setText('Time')
             self.legend.setText('Temperature / no current data'); self.time.setEnabled(False)
+            network = self.session.network
+            if network:
+                t = network.temperatures
+                detail = 'Ready to solve' if t is None else f'{t.min():.6g} – {t.max():.6g} K'
+                self.status.setText(f'{network.nodes:,} nodes • {network.links:,} links • {detail}')
+                self.legend.setText(detail + ' • Double-click Steady network to inspect nodes and links')
         elif self.session.result is not None:
             self.time.setEnabled(True); self.time.setMaximum(len(self.session.result['samples'])-1); self.render()
         else:
@@ -554,6 +573,9 @@ class ReviewPanel(QtWidgets.QDockWidget):
     def edit_selected(self):
         if editing():
             return
+        if self.session.network and self.selected == str(self.session.network.namespace):
+            from .network_editor import NetworkEditor
+            return present(NetworkEditor(self.session), 'Edit')
         if self.selected in self.session.subdivisions:
             from .subdivision import open_dialog
             return open_dialog()

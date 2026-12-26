@@ -74,7 +74,13 @@ def performance_holds(data, candidate, worker, policy):
         raise ValueError("release_performance_workload")
     reference = load(ROOT / policy["reference_hardware"])["hardware"]
     review = data["review"]
-    if (data["schema_version"] != 2 or sparse["candidate"] != candidate
+    app = data.get("application", {})
+    if (data["schema_version"] != 3 or app.get("worker_sha256") != worker
+            or app.get("input_sha256") != policy["network_sha256"] or app.get("input_bytes") != 20800016
+            or app.get("revision") != 1 or type(app.get("maximum_error_K")) not in (int, float)
+            or not 0 <= app["maximum_error_K"] <= 1e-8):
+        raise ValueError("release_application_binding")
+    if (sparse["candidate"] != candidate
             or sparse["configuration"] != "Release"
             or (review["nodes"], review["links"], review["page_size"]) != (100_000, 1_000_000, 1024)
             or review["pages"] != {"nodes": 98, "links": 977}
@@ -99,6 +105,10 @@ def performance_holds(data, candidate, worker, policy):
         holds.append("reference_hardware")
     check("sparse_solution_time", sparse["solve_seconds"], limits["sparse_solve_seconds"])
     check("sparse_peak_memory", sparse["peak_worker_commit_bytes"], limits["sparse_peak_worker_commit_bytes"])
+    check("application_solve", app["solve_seconds"], limits["sparse_solve_seconds"])
+    check("application_memory", data["application_peak_commit_bytes"], limits["sparse_peak_worker_commit_bytes"])
+    check("network_inspection", app["inspection_seconds"], limits["inspection_seconds"])
+    check("network_paging", app["paging_seconds"], 1)
     check("inspection", data["application_inspection"], limits["inspection_seconds"])
     check("ui_acknowledgement", data.get("ui_acknowledgement_seconds"), limits["ui_acknowledgement_seconds"])
     check("large_application_paging", data["large_application_paging"], 1)
@@ -167,7 +177,8 @@ def gate(directory, reports, offline, performance, security, q2, previous):
         raise ValueError("release_performance_compiler")
     if (security.get("candidate") != candidate or security.get("status") != "passed"
             or security.get("sanitizer") != "msvc-address" or security.get("valid_controls") != 1
-            or security.get("malformed_cases") != 11):
+            or security.get("malformed_cases") != 11 or security.get("network_malformed_cases") != 12
+            or security.get("network_valid_controls") != 1):
         raise ValueError("release_security_binding")
     measured = {**performance, "ui_acknowledgement_seconds":
                 offline["workbench"]["cancellation_acknowledgement_seconds"]}
@@ -188,6 +199,8 @@ def gate(directory, reports, offline, performance, security, q2, previous):
             "performance_sha256": digest(encoded(performance)), "q2_sha256": digest(encoded(q2)) if q2 else None,
             "q1": "held" if holds else "passed", "q2": "passed" if q2_ready else "held",
             "performance_holds": holds, "offline_profiles": policy["offline_profiles"],
+            "application": {key: measured["application"][key] for key in (
+                "input_bytes", "input_sha256", "solve_seconds", "inspection_seconds", "paging_seconds", "maximum_error_K")},
             "measurements": {key: measured[key] for key in (
                 "hardware_sha256", "workload_sha256", "subject_sha256", "application_inspection",
                 "large_application_paging", "application_peak_commit_bytes", "ui_acknowledgement_seconds")},
