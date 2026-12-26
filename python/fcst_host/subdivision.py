@@ -4,13 +4,13 @@ from copy import deepcopy
 from itertools import product
 from pathlib import Path
 import math
-import json
 import tempfile
 
 from PySide6 import QtCore, QtGui, QtWidgets as W
 from fcst_app import subdivision as fd
 from fcst_app.persistence import reject
-from fcst_contracts import loads
+from .forms import Pages, Records
+from .grid_forms import GridOptions, Interface, Patch
 from .controller import Session, shape_signature
 from .tasks import Editor, QuantityBox, editing, present, scroll_page, form_column
 from .icons import icon
@@ -179,10 +179,11 @@ class GridPreview(W.QWidget):
 class SubdivisionDialog(Editor):
     preferred_size = (1020, 650)
 
-    def __init__(self,session,part,existing,parent):
+    def __init__(self,session,part,existing,parent,*,draft=None):
         super().__init__(parent)
         self.setWindowTitle('Thermal subdivision')
         self.setObjectName('FCSTSubdivision')
+        self.draft=draft
         self.session,self.part=session,part
         self.model=session.store.snapshot() if session else None
         self.revision=self.model['revision'] if session else 0
@@ -193,12 +194,12 @@ class SubdivisionDialog(Editor):
         outer=W.QVBoxLayout(self)
         split=W.QSplitter(QtCore.Qt.Horizontal)
         outer.addWidget(split,1)
-        tabs=W.QTabWidget()
+        self.tabs=tabs=Pages()
         split.addWidget(tabs)
         split.setChildrenCollapsible(False)
         main,physics=W.QWidget(),W.QWidget()
-        tabs.addTab(scroll_page(main),icon('Subdivision'),'Subdivision')
-        tabs.addTab(scroll_page(physics),icon('Add_material'),'Material and loads')
+        tabs.addTab(scroll_page(main),icon('Subdivision'),'Grid')
+        tabs.addTab(scroll_page(physics),icon('Add_material'),'Material')
         form=form_column()
         main.setLayout(form)
         props=form_column()
@@ -210,7 +211,7 @@ class SubdivisionDialog(Editor):
             widget.setAccessibleName(label)
             form.addRow(label,widget)
             return widget
-        self.kind=combo('Object',list(fd.RANK) if r['source_hash'] else ['rod','plate','brick',*fd.AZIMUTH],r['kind'])
+        self.kind=combo('Object',list(fd.RANK) if existing or r['source_hash'] else ['rod','plate','brick',*fd.AZIMUTH],r['kind'])
         self.kind.setEnabled(not self.editing and not part)
         modes=['Manual','Lumped'] if fd.RANK[r['kind']] else ['Lumped']
         if part and part.Shape.Faces:
@@ -241,32 +242,26 @@ class SubdivisionDialog(Editor):
         self.sweep.setValue(r.get('sweep_deg',360))
         form.addRow('Azimuth sweep (°)',self.sweep)
         self.sweep_label = form.labelForField(self.sweep)
-        advanced=W.QWidget()
-        tabs.addTab(scroll_page(advanced),icon('Bind'),'Spacing and interfaces')
-        options=W.QFormLayout(advanced)
-        self.fields={}
-        for name,hint in [('spacing','[[0,0.25,1],null]'),
-                          ('numbering','{"submodel":"Panel","start":1,"order":[0,1]}'),
-                          ('interfaces','[{"mode":"share","side":"min","peer":"object UUID"}]'),
-                          ('incident','[{"source":"surface","face":"surface","bounds":[[0,1],[0,1]],"power_W":12}]')]:
-            field=W.QLineEdit()
-            field.setPlaceholderText(hint)
-            field.setToolTip(hint)
-            if r.get(name) and (name!='spacing' or any(r[name])):
-                field.setText(json.dumps(r[name],separators=(',',':')))
-            self.fields[name]=field
-            options.addRow(name.title()+' (JSON)',field)
-        options.addRow(W.QLabel('Use normalized cuts per axis, or null for uniform spacing.\n'
-                                'Numbering order lists axis indices, fastest first.'))
-        self.widths=W.QPlainTextEdit()
-        self.widths.setReadOnly(True)
-        self.widths.setMaximumHeight(100)
-        options.addRow('Cell widths',self.widths)
-        peers=W.QPlainTextEdit()
-        peers.setReadOnly(True)
-        peers.setPlainText('\n'.join(e['label']+'  '+e['id'] for e in (self.model or {}).get('entities',[])
-                                     if fd.is_grid(e) and e['id']!=r['object_id']))
-        options.addRow('Other objects',peers)
+        self.options=GridOptions(r)
+        self.widths=self.options.widths
+        tabs.addTab(scroll_page(self.options),icon('Settings'),'Spacing')
+        extras=W.QWidget()
+        extra=W.QVBoxLayout(extras)
+        peers=[(e['id'],e['label']+' '+str(i+1))
+               for i,e in enumerate(e for e in (self.model or {}).get('entities',[]) if fd.is_grid(e))
+               if e['id']!=r['object_id']]
+        if draft is not None:
+            peers=[(g['object_id'],g['kind'].title()+' '+str(i+1)) for i,g in enumerate(draft['grids'])
+                   if g['object_id']!=r['object_id']]
+        self.interfaces=Records('interface',lambda v:Interface(v,peers),r.get('interfaces',[]))
+        self.interfaces.add_button.setEnabled(bool(peers))
+        if not peers:
+            self.interfaces.add_button.setToolTip('Create a second grid before adding an interface.')
+        self.incident=Records('incident load',Patch,r.get('incident',[]))
+        extra.addWidget(self.interfaces)
+        extra.addWidget(self.incident)
+        extra.addStretch()
+        tabs.addTab(scroll_page(extras),icon('Bind'),'Links')
         self.preview=GridPreview()
         self.preview.setMinimumSize(190,125)
         split.addWidget(self.preview)
@@ -284,6 +279,8 @@ class SubdivisionDialog(Editor):
         self.ends=W.QCheckBox('Prescribe temperatures at both X ends')
         self.ends.setChecked(bool(r['ends_K']))
         props.insertRow(5,self.ends)
+        origin_row=W.QHBoxLayout()
+        form.addRow('Origin (m)',origin_row)
         self.origin=[]
         for axis,x in zip('XYZ',r['origin_m']):
             field=QuantityBox()
@@ -291,7 +288,9 @@ class SubdivisionDialog(Editor):
             field.setDecimals(10)
             field.setValue(x)
             field.setReadOnly(bool(r['source_hash']))
-            options.addRow('Origin '+axis+' (m)',field)
+            field.setAccessibleName('Origin '+axis+' (m)')
+            origin_row.addWidget(W.QLabel(axis))
+            origin_row.addWidget(field,1)
             self.origin.append(field)
         self.status=W.QLabel()
         self.status.setWordWrap(True)
@@ -305,8 +304,8 @@ class SubdivisionDialog(Editor):
             w.valueChanged.connect(self.refresh)
         for w in (self.kind,self.mode,self.placement):
             w.currentIndexChanged.connect(self.refresh)
-        for field in self.fields.values():
-            field.textChanged.connect(self.refresh)
+        for section in (self.options,self.interfaces,self.incident):
+            section.changed.connect(self.refresh)
         self.ends.toggled.connect(self.refresh)
         self.refresh()
 
@@ -353,7 +352,10 @@ class SubdivisionDialog(Editor):
             r['origin_m']=[field.value() for field in self.origin]
         for key in fd.OPTIONS:
             r.pop(key,None)
-        values={k:loads(w.text().encode()) for k,w in self.fields.items() if w.text().strip()}
+        values=self.options.values(kind,counts,r['placement']=='edge',self.sweep.value())
+        for key,section in [('interfaces',self.interfaces),('incident',self.incident)]:
+            if section.rows:
+                values[key]=section.value()
         r['version']=1
         if values or kind in fd.AZIMUTH:
             r.update(version=2,spacing=[None]*rank,numbering=None,interfaces=[],incident=[],
@@ -374,7 +376,10 @@ class SubdivisionDialog(Editor):
                 self.status.setText('Continue to the existing Gmsh size and face settings.')
             else:
                 from .review import new_model
-                if self.session and self.session.assembly:
+                if self.draft is not None:
+                    fd.validate(r)
+                    view=fd.generate(r)[1]
+                elif self.session and self.session.assembly:
                     from fcst_app import assembly
                     doc=deepcopy(self.session.assembly)
                     if not self.editing:reject('use_assembly_editor')
@@ -402,6 +407,11 @@ class SubdivisionDialog(Editor):
     def commit(self):
         from . import workbench
         try:
+            if self.draft is not None:
+                self.edited_recipe=self.request()
+                fd.validate(self.edited_recipe)
+                self.accept()
+                return
             if self.part and shape_signature(self.part.Shape)!=self.base['source_hash']:
                 reject('subdivision_source_changed')
             if self.mode.currentText()=='Automatic FEM':

@@ -1092,7 +1092,9 @@ validity, preview, validation and Undo. Run the
 [workbench acceptance checks](../docs/ui-design.md#automated-acceptance-for-implementation)
 in the installed host in Debug and Release. Require `HOST-TASK-WINDOWS`
 to cover close and reopen, field sizing, draft isolation, cancellation and
-review state. Record new evidence separately from the original WP-13 baseline.
+review state. Exercise narrow and wide navigation, structured input forms,
+and name-to-value correspondence for heat-flow rows in the installed host.
+Record new evidence separately from the original WP-13 baseline.
 
 The [host implementation](../docs/freecad-workbench.md) supplies the installed
 workbench, schema-derived editors, canonical transactions and inverse Undo,

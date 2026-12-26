@@ -5,7 +5,6 @@ import tempfile
 import uuid
 
 from fcst_app.persistence import reject
-from fcst_contracts import loads
 
 
 def open_selected(part=None, *, previous=None):
@@ -27,7 +26,10 @@ def open_selected(part=None, *, previous=None):
     dialog.setWindowTitle('Mesh CAD thermal model  ·  '+part.Label)
     dialog.setObjectName('FCSTCadMesher');lifecycle={'closed':False}
     outer=QtWidgets.QVBoxLayout(dialog)
-    inputs=QtWidgets.QTabWidget()
+    from .forms import Pages, Records
+    from .conditions import FaceCondition
+    inputs=Pages()
+    dialog.pages=inputs
     body=QtWidgets.QWidget()
     layout=form_column()
     body.setLayout(layout)
@@ -41,11 +43,13 @@ def open_selected(part=None, *, previous=None):
         widget.setObjectName('FCSTCad_'+name)
     if dimension==3:
         layout.setRowVisible(fields['thickness'],False)
-    conditions=QtWidgets.QPlainTextEdit();conditions.setPlainText('[]')
-    conditions.setObjectName('FCSTCadConditions')
-    conditions.setPlaceholderText('[{"face_ref":"Face1","kind":"temperature","value":{"value":300,"unit":"K"}}]')
-    conditions.setAccessibleName('Face conditions and contacts (JSON)')
-    inputs.addTab(conditions,icon('Surface'),'Face conditions (JSON)')
+    dialog.conditions=Records('condition',lambda _:FaceCondition(part))
+    dialog.conditions.setObjectName('FCSTCadConditions')
+    page=QtWidgets.QWidget()
+    rows=QtWidgets.QVBoxLayout(page)
+    rows.addWidget(dialog.conditions)
+    rows.addStretch()
+    inputs.addTab(scroll_page(page),icon('Surface'),'Face conditions')
     outer.addWidget(inputs,1)
     status=QtWidgets.QLabel('Unassigned exterior faces are adiabatic.')
     buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok|QtWidgets.QDialogButtonBox.Cancel)
@@ -72,8 +76,7 @@ def open_selected(part=None, *, previous=None):
     def start():
         try:
             if dialog.job:reject('cad_mesher_state')
-            boundaries=loads(conditions.toPlainText().encode())
-            if not isinstance(boundaries,list):reject('cad_boundary_card')
+            boundaries=dialog.conditions.value()
             directory=Path(tempfile.mkdtemp(prefix='fcst-cad-'))
             job=CadMesher(part,str(uuid.uuid4()),directory,dimension=dimension,maximum_size_m=fields['size'].value())
             dialog.job=job

@@ -1,5 +1,24 @@
 # CI execution and public download caches
 
+## Structured inputs and heat-flow review
+
+[Foundation run 51966730282](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51966730282)
+took 641 s from first job start through the gate. The longest path ran
+through Embree (613 s), scheduling gaps (3 s) and the gate (25 s).
+Unit tests took 114 s. Windows Debug (403 s) and Release (362 s) overlapped
+the package build. Both used warm caches with three and two jobs respectively.
+Radiation led Debug at 174.781 s. Host acceptance took 136.406 s in Debug
+and led Release at 159.297 s. The package and radiation workloads are
+independent of these widget changes.
+
+A hidden results table can defer building named rows until opened. Six
+alternating pairs in one installed FreeCAD process updated a synthetic
+256-node table through 61 samples. Median time was 32.23 ms (31.26–34.79)
+when building every hidden sample and 0.84 ms (0.73–1.95) when building
+the final sample on demand. All 256 final values matched in every trial.
+The installed checks also compare displayed rows with native results.
+This measures table updates only. The timing baseline is unchanged.
+
 ## Tree and task windows
 
 [Foundation run 51894808456](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51894808456)

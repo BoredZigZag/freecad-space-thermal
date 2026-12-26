@@ -354,8 +354,10 @@ permanent FCST sidebar. Provide icon-labeled actions and dropdown menus.
 Open editors, assignments, case controls and result views in closable,
 resizable windows. No FCST bottom bar is present. Closing review windows
 preserves sample, units and running solves. Keep cancellation reachable
-from the menu and the case manager. Preserve the
-selection, case and camera across workflow changes. The requirements below
+from the menu and the case manager. Use typed forms for structured data
+and readable names with units in heat-flow tables. Keep every page reachable
+by its full name when the window narrows. Preserve the selection, case and
+camera across workflow changes. The requirements below
 govern functional scope and acceptance.
 
 The [manual subdivision design](../docs/manual-subdivision.md) defines the

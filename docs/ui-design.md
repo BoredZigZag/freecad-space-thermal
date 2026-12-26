@@ -41,6 +41,14 @@ edit it. Put frequently used fields first, in a single readable column.
 Use a separate tab for full identifiers and structured data. Keep controls
 at least 30 logical pixels high and primary buttons at least 32. On a small
 display scroll the form inside the window. Keep the actions in reach.
+When a full tab row would clip a label, replace it with a named page picker
+and preserve the selected page. Restore the tabs when space permits.
+
+Use labeled controls for all structured inputs. Expose typed quantities,
+matrix cells, reference choices and repeatable rows. Keep JSON at the file
+and service boundaries. In heat-flow review, use names, units and searchable
+rows. Keep solver IDs available for inspection in tooltips. Match values
+by the node, conductor or residual equation ordering supplied by the result.
 
 ```text
 ┌─ Edit node ─────────────────────── × ┐  ┌─ Case manager ────────────── × ┐
@@ -69,7 +77,7 @@ display scroll the form inside the window. Keep the actions in reach.
 | --- | --- | --- |
 | Model | Primitive, Capture face, Subdivide, Regions | Subdivision beside live preview. Separate mesh, coverage and assembly pages. |
 | Properties | Material, Optics, Edit selection, Check mappings | Properties and Details tabs. Open mapping rows on demand. |
-| Analysis | Conductor, Heat load, Environment, Control | Entity-specific values and references. Inspect structured fields in Details. |
+| Analysis | Conductor, Heat load, Environment, Control | Entity-specific values and references. Edit values and units in Details. |
 | Cases & Solve | Cases, New case, Settings, Solve | Case list, run state and actions together. Separate time and tolerance settings. |
 | Results | Contours, History, Heat flow, Open field | History and balance tabs with shared sample, unit and scale. |
 
@@ -107,7 +115,7 @@ Keep time, units and a labeled scale with fixed bounds in the results window. Se
 ## Automated acceptance for implementation
 
 In `HOST-TASK-WINDOWS`, check the tree-only sidebar, absence of any FCST
-bottom dock, field sizing, editor rejection, review close and reopen, sample
+bottom dock, field sizing, adaptive pages, structured input, named heat-flow rows, editor rejection, review close and reopen, sample
 retention and cancellation. Switch documents and workbenches, then close
 the owner. Verify that hidden controls cannot affect a different project.
 

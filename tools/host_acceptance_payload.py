@@ -93,6 +93,7 @@ def main():
     for kind in ('node','face','facet','material','optics','conductor','load','environment','case'):
         editor=EntityEditor(session,templates[kind],panel)
         assert editor.value()==templates[kind]
+        assert not editor.findChildren(QtWidgets.QPlainTextEdit)
         editor.close()
     panel.select_entity(original['entities'][1]['id'])
     from fcst_host.tasks import active_editor
@@ -181,9 +182,24 @@ def main():
     assert panel.progress.value()==1 and 'CURRENT' in panel.status.text()
     panel.time.setValue(10); panel.unit.setCurrentText('degC')
     assert panel.history.points==review.display(result,10,review.uid(4),'degC')['history']
+    assert panel.budget.pending
     ribbon.actions_by_id['Budget'].trigger()
     results=panel.windows['Results']
     assert panel.budget.isVisible() and results.isWindow() and manager.isVisible()
+    flow=panel.budget
+    flow.quantity.setCurrentText('Conductive in')
+    powers=result['samples'][10]['conductive_in_W']
+    assert len(flow.model.rows)==len(result['node_ids'])
+    for identifier,label,values in flow.model.rows:
+        assert identifier not in label and values[0]==powers[result['node_ids'].index(identifier)]
+    flow.search.setText(flow.model.rows[0][1])
+    assert len(flow.model.rows)==1
+    flow.search.clear()
+    flow.quantity.setCurrentText('Conductor power')
+    assert '→' in flow.model.rows[0][1] and flow.model.rows[0][0]==review.uid(7)
+    flow.quantity.setCurrentText('Residual')
+    for identifier,_,values in flow.model.rows:
+        assert values[0]==result['samples'][10]['residual_W'][result['native']['equation_node_ids'].index(identifier)]
     results.close()
     assert results.isHidden() and manager.isVisible()
     ribbon.actions_by_id['Budget'].trigger()
@@ -304,8 +320,13 @@ def main():
     geometry=next(e for e in built.store.snapshot()['entities'] if e['id']==faces[0]['geometry_id'])
     frame=next(e for e in built.store.snapshot()['entities'] if e['id']==geometry['frame_id'])
     frame_editor=EntityEditor(built,frame,built.panel)
-    frame_editor.fields['origin'][1].setPlainText(json.dumps([dict(value=2,unit='m'),dict(value=0,unit='mm'),dict(value=0,unit='m')]))
-    frame_editor.fields['rotation'][1].setPlainText(json.dumps([[0,-1,0],[1,0,0],[0,0,1]]))
+    origin=frame_editor.fields['origin'][1]
+    for field,value,unit in zip(origin.parts,[2,0,0],['m','mm','m']):
+        field.scalar.setText(str(value))
+        field.unit.setCurrentText(unit)
+    for row,values in zip(frame_editor.fields['rotation'][1].cells,[[0,-1,0],[1,0,0],[0,0,1]]):
+        for cell,number in zip(row,values):
+            cell.setText(str(number))
     frame_editor.commit();assert frame_editor.result()==QtWidgets.QDialog.Accepted
     body=built.objects[geometry['id']]
     assert abs(body.Shape.BoundBox.XMin-1000)<1e-7
@@ -318,7 +339,7 @@ def main():
     QtTest.QTest.mouseClick(built.panel.run,QtCore.Qt.LeftButton)
     wait(lambda:built.job.state not in ('queued','running'))
     assert built.job.state=='succeeded'
-    assert 'energy defect W' in built.panel.budget.toPlainText()
+    assert 'Energy defect' in built.panel.budget.summary.text() and ' W' in built.panel.budget.summary.text()
     colors=review.display(built.result,0)['colours'];expected=colors[built.result['node_ids'].index(free_id)]
     assert max(abs(a-b) for a,b in zip(body.ViewObject.DiffuseColor[0],expected))<1e-6
     passed('HOST-FRAME')

@@ -2,7 +2,6 @@
 """Native Qt editors and linked result review. No external plotting dependency."""
 from copy import deepcopy
 from hashlib import sha256
-import json
 from pathlib import Path
 import uuid
 
@@ -11,6 +10,8 @@ from fcst_contracts import BUNDLE, ContractError, loads
 from fcst_app.persistence import PersistenceError, encode, reject
 from . import review
 from .icons import icon
+from .forms import Pages, StructuredField
+from .heat_flow import HeatFlow, readable_names
 from .tasks import Editor, TaskWindow, editing, present, form_column, scroll_page
 
 
@@ -43,7 +44,7 @@ class EntityEditor(Editor):
         self.revision = model['revision']
         self.fields = {}
         layout = QtWidgets.QVBoxLayout(self)
-        tabs = QtWidgets.QTabWidget()
+        tabs = Pages()
         layout.addWidget(tabs, 1)
         properties, details = form_column(), form_column()
         for form, name, symbol in [(properties,'Properties','Properties'),(details,'Details','More')]:
@@ -78,9 +79,8 @@ class EntityEditor(Editor):
                 self.fields[key] = ('reference', widget)
             elif isinstance(value, (dict, list)):
                 form = details
-                widget = QtWidgets.QPlainTextEdit(json.dumps(value, indent=2))
-                widget.setMinimumHeight(120)
-                self.fields[key] = ('json', widget)
+                widget = StructuredField(key,value,model['entities'])
+                self.fields[key] = ('structured',widget)
             else:
                 widget = QtWidgets.QLineEdit(str(value))
                 self.fields[key] = ('number' if type(value) in (int,float) else 'text', widget)
@@ -101,8 +101,8 @@ class EntityEditor(Editor):
                 entity[key] = rest[0].get(widget.currentText(), widget.currentText())
             elif kind == 'reference':
                 entity[key] = widget.currentText()
-            elif kind == 'json':
-                entity[key] = loads(widget.toPlainText())
+            elif kind == 'structured':
+                entity[key] = widget.read()
             elif kind == 'number':
                 entity[key] = float(widget.text())
             else:
@@ -126,7 +126,7 @@ class SettingsEditor(Editor):
         self.setWindowTitle('Solver settings'); self.setObjectName('FCSTSolverSettings')
         self.session = session; self.fields = {}
         layout = QtWidgets.QVBoxLayout(self)
-        tabs = QtWidgets.QTabWidget()
+        tabs = Pages()
         layout.addWidget(tabs, 1)
         timing, precision = form_column(), form_column()
         for form, name, symbol in [(timing,'Time settings','Cases'),(precision,'Tolerances','Settings')]:
@@ -358,13 +358,11 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.review_window(parent,'Cases','Case manager',manager,(700,470),
                            (self.run,self.cancel,self.button('Settings','Settings…',self.edit_settings)))
         self.history = History()
-        self.budget = QtWidgets.QPlainTextEdit()
-        self.budget.setReadOnly(True)
-        self.budget.setObjectName('FCSTEnergyBudget')
+        self.budget = HeatFlow()
         self.result_page = QtWidgets.QWidget()
         result = QtWidgets.QVBoxLayout(self.result_page)
         result.setContentsMargins(6, 2, 6, 4)
-        self.results = QtWidgets.QTabWidget()
+        self.results = Pages()
         self.results.addTab(self.history,icon('History'),'History')
         self.results.addTab(self.budget,icon('Budget'),'Heat flow and balance')
         result.addWidget(self.results)
@@ -467,6 +465,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.tree.clear()
         groups={}
         self.entries=[]
+        self.budget.names = readable_names(model['entities'])
         for entity in model['entities']:
             kind=entity['kind']
             if kind not in groups:
@@ -621,13 +620,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
             self.legend.setText(f"{value['lower']:.4g} — {value['upper']:.4g} {value['unit']}  /  fixed scale")
             self.history.sample=self.time.value()
             self.history.points=value['history']; self.history.unit=value['unit']; self.history.update()
-            lines=['HEAT FLOW / W','Node order: '+', '.join(self.session.result['node_ids'])]
-            native=self.session.result['native']
-            if 'conductor_ids' in native:lines.append('Conductor order: '+', '.join(native['conductor_ids']))
-            if 'equation_node_ids' in native:lines.append('Residual equation order: '+', '.join(native['equation_node_ids']))
-            lines += [k.replace('_',' ')+': '+', '.join(format(v,'.5g') for v in values) for k,values in value['powers'].items()]
-            lines += ['ENERGY / J',json.dumps(value['energy'],sort_keys=True),'HEATER DUTY / fraction',json.dumps(value['duty'],sort_keys=True)]
-            self.budget.setPlainText('\n'.join(lines))
+            self.budget.network(self.session.result,value)
         except ValueError as e:
             self.session.clear_display(); self.refresh(); self.notify(diagnostic(e))
 
@@ -655,7 +648,8 @@ class ReviewPanel(QtWidgets.QDockWidget):
             else:
                 self.history.points=[];self.history.update()
                 self.legend.setText(self.overlay_mode.currentText())
-            self.budget.setPlainText(json.dumps(value,indent=2))
+            self.budget.spatial(value)
         except ValueError as e:
+            self.budget.clear()
             self.notify(diagnostic(e));self.history.points=[];self.history.update()
             self.legend.setText('Spatial field unavailable or stale');self.time.setEnabled(False)

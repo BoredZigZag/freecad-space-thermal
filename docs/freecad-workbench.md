@@ -38,7 +38,9 @@ vector symbol in both places.
 
 The [feature tree](ui-design.md) occupies the left side. Expand a folder
 and double-click a feature, or select it in the CAD view and use **Properties
-→ Edit selection**. Use **Details** for identifiers and structured values.
+→ Edit selection**. Use **Details** for identifiers, coordinate components, rotation matrices,
+material ranges and case membership. Check the loads and controls for a case
+and use **Add override** to set a quantity on a specific target.
 **Check mappings** opens a separate assignments list.
 
 Subdivision, meshing, assembly and settings open in movable, resizable windows.
@@ -83,12 +85,15 @@ and geometry-free nodes use an explicitly abstract network layout.
 Open **Thermal subdivision…** with a single CAD object selected, or use
 **Add thermal primitive…** to start a Cartesian or curved primitive. Set the
 counts along the local axes. Check the boundaries, links, physical count,
-reservoir count and heat capacity in the preview. Use **Material and loads**
-to set material properties, initial temperature, total power or fixed ends.
-The **Spacing and interfaces** tab accepts [version 2 recipe fields](manual-subdivision.md#version-2-recipes)
-as JSON. Leave a field empty to use its default. The tab lists other object
-IDs for explicit interfaces. Select the parent object to choose the owner
-when a node belongs to two objects.
+reservoir count and heat capacity in the preview. Use **Material**
+to set thermal properties, initial temperature, total power or fixed ends.
+Under **Spacing**, enable custom numbering to set the submodel, starting
+number and axis order. Enable custom spacing on an axis and edit the interior
+cut fractions between 0 and 1. Changing that axis's count resets its cuts.
+Use **Links** to pick a second grid and an end, or define an incident load
+by source, face, power or flux and normalized bounds. See the
+[version 2 rules](manual-subdivision.md#version-2-recipes). In narrow windows
+choose the page from the list above the fields.
 Check the section area for a line and thickness for a surface before applying.
 
 Select a generated object or node to edit its [subdivision](manual-subdivision.md).
@@ -112,7 +117,11 @@ cancelled, timed-out or interrupted runs cannot publish partial results.
 Operational run states are retained in the local SQLite store. This explicit
 native execution adapter leaves WP-06's frozen worker transport unchanged.
 
-Select a node to inspect its complete temperature history. The time slider links
+Select a node to inspect its complete temperature history. In **Heat flow and balance**,
+choose a quantity and filter rows by name. Conductors show their endpoints
+when no label was assigned. Hover over the name for the stable ID or over
+a value for more digits. The summary keeps energy and power units separate.
+The time slider links
 node colors, heat-flow terms, boundary/storage energy and heater duty. Temperature
 can be shown in kelvin or degrees Celsius; power, energy and time retain W, J and
 s. Colors use one scale across the complete history. Results are queried from

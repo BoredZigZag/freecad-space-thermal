@@ -59,7 +59,10 @@ def check(folder, wait, rejects, worker):
         target = review.colour(values[-1][index], lower, upper)
         contour_error = max(contour_error, *(abs(a-b) for a,b in zip(obj.ViewObject.ShapeColor, target)))
     assert contour_error <= criteria['contour_rgb_error']
-    assert 'radiation in W' in panel.budget.toPlainText()
+    panel.budget.quantity.setCurrentText('Radiation in')
+    assert panel.budget.quantity.currentText()=='Radiation in' and panel.budget.model.headers[1]=='Power (W)'
+    for identifier,label,row in panel.budget.model.rows:
+        assert identifier not in label and row[0]==session.result['samples'][-1]['radiation_in_W'][session.result['node_ids'].index(identifier)]
     # A change of case must not relabel the previous case's contours or history.
     assert result['case_id'] == CASE
     panel.case_table.setCurrentCell(0,0)

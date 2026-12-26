@@ -105,25 +105,14 @@ power, surface flux or convection conditions, and paired face contacts.
 Unassigned exterior faces are adiabatic. Native mesh/result APIs display
 exterior faces of volume meshes.
 
-Add a contact to the **Face conditions and contacts** JSON list. For example:
+Open **Face conditions** and choose **Add condition**. Select a face by
+its FreeCAD number and area. Choose temperature, total power, surface flux,
+convection or **Contact between faces**. The form shows only the inputs for
+the selected condition. Add more rows as needed or remove an unwanted row.
 
-```json
-[
-  {
-    "kind": "contact",
-    "from_face_ref": "Face1",
-    "to_face_ref": "Face8",
-    "area_m2": 0.0625,
-    "coefficient_SI": 8,
-    "gap_m": 0,
-    "minimum_temperature_K": 250,
-    "maximum_temperature_K": 450,
-    "maximum_power_W": 20,
-    "calibration_id": "60000000-0000-4000-8000-000000000001"
-  }
-]
-```
-
+For example, a contact between Face 1 and Face 8 could use 0.0625 m² of
+area, a coefficient of 8 W/(m² K), temperatures from 250 to 450 K and a
+20 W power limit. Supply the corresponding calibration record UUID.
 The two exterior face meshes must have disjoint thermal nodes. Supply the
 effective contact area, bounded by the smaller CAD face, and a calibrated
 conductance per area in W/(m² K). The closed-contact model uses zero gap.
