@@ -23,6 +23,33 @@ from fcst_tools.release import ASSETS, INSTALL
 
 POLICY = ROOT / "ci/release-qualification.json"
 REPOSITORY = "BoredZigZag/freecad-space-thermal"
+SUBDIVISION = {
+    "discretization": ["SUB-1a", "SUB-1b", "SUB-2a", "SUB-2b", "SUB-3b"],
+    "host": ["SUB-1c", "SUB-2-host", "SUB-3a", "SUB-3-host"],
+}
+
+
+def subdivision_receipts(reports, candidate):
+    """Retain the exact per-build witnesses after Foundation checks their inputs and criteria."""
+    receipts = {}
+    for path in reports.rglob("verification.json"):
+        verification = load(path)
+        preset = verification["preset"]
+        if preset in receipts or verification["candidate"] != candidate:
+            raise ValueError("release_subdivision_configuration")
+        worker = load(path.parent / "thermal.json")["binary_sha256"]["worker"]
+        receipts[preset] = {"worker_sha256": worker}
+        for name, required in SUBDIVISION.items():
+            raw = (path.parent / (name + ".json")).read_bytes()
+            report = json.loads(raw)
+            cases = [row for row in report["cases"] if row["id"].startswith("SUB-")]
+            if (report["candidate"] != candidate or report["worker_sha256"] != worker
+                    or evaluate(required, cases)["status"] != "passed"):
+                raise ValueError("release_subdivision_evidence")
+            receipts[preset][name] = {"cases": required, "report_sha256": digest(raw)}
+    if set(receipts) != {"windows-debug", "windows-release"}:
+        raise ValueError("release_subdivision_configuration")
+    return receipts
 
 
 def report_file(reports, name, candidate, field):
@@ -134,6 +161,7 @@ def gate(directory, reports, offline, performance, security, q2, previous):
     established = foundation(reports)
     if established["gate"]["status"] != "passed" or established["candidate"] != candidate:
         raise ValueError("release_foundation_binding")
+    subdivisions = subdivision_receipts(reports, candidate)
     check_offline(offline, manifest, worker, previous)
     if performance["sparse"]["compiler_version"] != offline["native"]["build"]["compiler_version"]:
         raise ValueError("release_performance_compiler")
@@ -167,6 +195,7 @@ def gate(directory, reports, offline, performance, security, q2, previous):
                 "compiler_version", "configuration", "nodes", "links", "nonzeros",
                 "solve_seconds", "peak_worker_commit_bytes", "maximum_error_K")},
             "radiation_scaling": radiation,
+            "subdivision": subdivisions,
             "publication": "ready" if release_version and q2_ready and not holds else "held"}
 
 

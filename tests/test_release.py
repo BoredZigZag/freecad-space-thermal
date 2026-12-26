@@ -16,6 +16,35 @@ from release_candidate import lifecycle
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_subdivision_evidence_binds_both_windows_profiles(self):
+        from check_release_gate import ROOT, SUBDIVISION, load, subdivision_receipts
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            candidate = "1" * 40
+            for i, preset in enumerate(("windows-debug", "windows-release")):
+                build = root / preset
+                build.mkdir()
+                worker = str(i) * 64
+                (build / "verification.json").write_bytes(encoded(dict(candidate=candidate, preset=preset)))
+                (build / "thermal.json").write_bytes(encoded({"binary_sha256": {"worker": worker}}))
+                for name in SUBDIVISION:
+                    required = load(ROOT / "ci" / (name + "-acceptance.json"))["required_cases"]
+                    report = dict(candidate=candidate, worker_sha256=worker,
+                                  cases=[dict(id=case, status="passed") for case in required])
+                    (build / (name + ".json")).write_bytes(encoded(report))
+            receipts = subdivision_receipts(root, candidate)
+            self.assertIn("SUB-3a", receipts["windows-release"]["host"]["cases"])
+            self.assertIn("SUB-3b", receipts["windows-debug"]["discretization"]["cases"])
+            for preset, name in [("windows-debug", "host"), ("windows-release", "discretization")]:
+                path = root / preset / (name + ".json")
+                original = load(path)
+                for mutation in [dict(candidate="2"*40), dict(worker_sha256="3"*64),
+                                 dict(cases=[r for r in original["cases"] if r["id"] != SUBDIVISION[name][0]])]:
+                    path.write_bytes(encoded(original | mutation))
+                    with self.assertRaisesRegex(ValueError, "release_subdivision_evidence"):
+                        subdivision_receipts(root, candidate)
+                path.write_bytes(encoded(original))
+
     def test_sparse_review_pages_and_stale_field(self):
         from fcst_app.arrays import libraries
         from fcst_app.persistence import Package, PersistenceError
