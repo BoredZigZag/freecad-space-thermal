@@ -1161,3 +1161,20 @@ workflow files before and after the change. Both versions passed. Median
 lint time fell from 139.17 ms (123.92–145.76) to 46.07 ms (44.12–56.44).
 This measures parsing and validation only. Hosted impact is unmeasured.
 The baseline, numerical workloads and worker counts remain unchanged.
+
+## Docked workbench editors
+
+[Foundation run 51891603742](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51891603742)
+used warm Windows caches. Unit tests (100 s), Debug (484 s), the gate
+(27 s) and gaps (4 s) took 615 s from first job start to gate completion.
+Release (383 s) and Embree (581 s) ran concurrently. Debug radiation
+(222.906 s) and spatial discretization (197.953 s) were outside the editor
+change. Host acceptance took 172.750 s in Debug and led Release at 169.984 s.
+
+The editor can reuse the revision snapshot for all reference lists. Six
+alternating local pairs prepared 100 conductor forms' reference data each
+using the same four-entity example. All revisions and both lists matched.
+Median time fell from 381.95 ms (361.32–465.88) to 130.45 ms (122.05–227.24).
+This isolates store reads and list preparation. It excludes Qt layout and
+does not establish a hosted speedup. The installed host gains a required
+editor case. Numerical workloads and the timing baseline are unchanged.

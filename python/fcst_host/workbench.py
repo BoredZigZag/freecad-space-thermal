@@ -17,6 +17,8 @@ ACTIVE = False
 
 def sync_ui():
     """Keep window-level tools bound to the active document only."""
+    from .tasks import sync_drafts
+    sync_drafts(ACTIVE)
     session = current()
     for item in tuple(SESSIONS.values()):
         if not item.closed and item.panel:
@@ -59,12 +61,18 @@ SELECTION = Selection()
 
 def show(session):
     import FreeCADGui as Gui
-    from PySide6 import QtCore
+    from PySide6 import QtCore, QtWidgets
     from .widgets import ReviewPanel
     SESSIONS[session.doc.Name]=session
     panel=ReviewPanel(session,Gui.getMainWindow())
     window = Gui.getMainWindow()
     window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, panel)
+    # Stacking two trees vertically consumes the space needed for a CAD
+    # preview. Preserve the host browser as a tab when it occupies this edge.
+    browser = window.findChild(QtWidgets.QDockWidget, 'Model')
+    if (browser and browser.isVisible() and not browser.isFloating()
+            and window.dockWidgetArea(browser) == QtCore.Qt.LeftDockWidgetArea):
+        window.tabifyDockWidget(browser, panel)
     window.addDockWidget(QtCore.Qt.BottomDockWidgetArea, panel.lower)
     sync_ui()
     panel.raise_()
@@ -129,6 +137,9 @@ class Command:
     def Activated(self):
         import FreeCADGui as Gui
         from .widgets import diagnostic
+        from .tasks import editing
+        if self.key not in ('Cancel', 'New', 'Open', 'Example', 'SpatialModel') and editing():
+            return
         try: self.action()
         except (ValueError,OSError) as error:
             session=current()
@@ -171,10 +182,10 @@ def save_project():
 
 def add_entity(kind):
     from .widgets import EntityEditor
-    from PySide6 import QtCore
     session=current()
-    dialog=EntityEditor(session,template(kind,session.store.snapshot()),session.panel)
-    dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose); dialog.show()
+    if not session.panel.lower.resume():
+        entity = template(kind,session.store.snapshot())
+        return session.panel.lower.begin(EntityEditor(session, entity), 'Add_'+kind)
 
 
 def capture_surface():

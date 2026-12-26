@@ -701,6 +701,7 @@ class Session:
         if self.panel is not None:
             from . import workbench
             workbench.SESSIONS.pop(self.doc.Name, None)
+            self.panel.lower.cancel_editor()
             self.panel.lower.close();self.panel.lower.deleteLater()
             self.panel.close();self.panel.deleteLater()
             if workbench.RIBBON is not None:

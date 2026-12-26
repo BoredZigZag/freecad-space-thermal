@@ -1090,8 +1090,11 @@ selection, camera, case, validity and job controls during migration. Then
 integrate each additional workflow with its owning work package. Run the
 [workbench acceptance checks](../docs/ui-design.md#automated-acceptance-for-implementation)
 in the unattended installed-host harness in Debug and Release. Record new
-evidence separately from the original WP-13 baseline. Migrate wide editors
-incrementally while retaining their validation, preview and Undo contracts.
+evidence separately from the original WP-13 baseline. Route subdivision,
+CAD meshing, assembly, entity edits and solver settings through the shared
+panel. Require `HOST-DOCKED-EDITORS` to exercise document ownership, draft
+retention, validation, preview, cancellation and the return to review.
+Preserve the existing numerical and Undo checks.
 
 The [host implementation](../docs/freecad-workbench.md) supplies the installed
 workbench, schema-derived editors, canonical transactions and inverse Undo,

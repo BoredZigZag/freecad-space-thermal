@@ -10,7 +10,8 @@ from fcst_app.persistence import encode, reject
 from fcst_contracts import loads
 from .controller import shape_signature
 from .subdivision import from_shape
-from .icons import icon, decorate_buttons
+from .icons import icon
+from .tasks import Editor, editing, present, scroll_page
 
 
 def signature(shape):
@@ -121,11 +122,11 @@ def region_shapes(doc,files):
     return shapes
 
 
-class AssemblyDialog(W.QDialog):
+class AssemblyDialog(Editor):
     def __init__(self,session,selection,parent=None):
         super().__init__(parent)
         self.setWindowTitle('Thermal regions and interfaces')
-        self.resize(760,620)
+        self.setObjectName('FCSTAssembly')
         self.session=session
         self.selection=selection
         self.model=session.store.snapshot()
@@ -138,11 +139,10 @@ class AssemblyDialog(W.QDialog):
         self.captures={}
         outer=W.QVBoxLayout(self)
         self.tabs=W.QTabWidget()
-        outer.addWidget(self.tabs)
+        outer.addWidget(self.tabs,1)
         page=W.QWidget()
-        self.tabs.addTab(page,'CAD coverage')
+        self.tabs.addTab(scroll_page(page),icon('Regions'),'CAD coverage')
         layout=W.QVBoxLayout(page)
-        layout.addWidget(W.QLabel('Select one source for shell faces, or a source followed by its solid partitions.'))
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         def button(title,action,row):
@@ -161,21 +161,33 @@ class AssemblyDialog(W.QDialog):
         button('Capture faces',lambda:self.measure(True),bar)
         button('Check solids',lambda:self.measure(False),bar)
         self.table=W.QTableWidget(0,4)
+        self.table.setMinimumHeight(85)
         self.table.setHorizontalHeaderLabels(['Piece','SI measure','Group','Counts or blank'])
+        self.table.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
-        layout.addWidget(W.QLabel('Use the same group for a single lump. For one plate or brick, enter counts such as 4,3.'))
-        button('Build groups and review interfaces',self.group,layout)
+        build=W.QHBoxLayout()
+        layout.addLayout(build)
+        hint=W.QLabel('Share a group for one lump. Enter counts such as 4,3 for a plate.')
+        hint.setWordWrap(True)
+        build.addWidget(hint,1)
+        button('Build groups and review interfaces',self.group,build)
         page=W.QWidget()
-        self.tabs.addTab(page,'Assembly')
-        layout=W.QVBoxLayout(page)
+        self.tabs.addTab(scroll_page(page),icon('Bind'),'Assembly')
+        columns=W.QHBoxLayout(page)
+        layout=W.QVBoxLayout()
+        columns.addLayout(layout,1)
         self.ports=W.QPlainTextEdit()
         self.ports.setReadOnly(True)
-        self.ports.setMaximumHeight(115)
-        layout.addWidget(self.ports)
+        self.ports.setMinimumHeight(68)
+        layout.addWidget(self.ports,1)
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         self.left,self.right=W.QComboBox(),W.QComboBox()
+        for field,name in ((self.left,'From port'),(self.right,'To port')):
+            field.setAccessibleName(name)
+            field.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            field.setMinimumContentsLength(10)
         self.coefficient=W.QDoubleSpinBox()
         self.coefficient.setDecimals(6)
         self.coefficient.setRange(.000001,1e9)
@@ -185,7 +197,9 @@ class AssemblyDialog(W.QDialog):
             bar.addWidget(field)
         button('Add link',self.link,bar)
         self.editor=W.QPlainTextEdit()
-        layout.addWidget(self.editor)
+        self.editor.setObjectName('FCSTAssemblyRecipe')
+        self.editor.setAccessibleName('Assembly recipe (JSON)')
+        columns.addWidget(self.editor,1)
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         button('Add lump',lambda:self.add(fd.recipe('body',[.001],[],mode='lumped')),bar)
@@ -193,16 +207,17 @@ class AssemblyDialog(W.QDialog):
         button('Refresh ports and preview',self.preview,bar)
         self.status=W.QLabel()
         self.status.setWordWrap(True)
-        outer.addWidget(self.status)
         controls=W.QDialogButtonBox(W.QDialogButtonBox.Apply|W.QDialogButtonBox.Cancel)
-        decorate_buttons(controls)
+        self.footer(outer,self.status,controls)
         controls.rejected.connect(self.reject)
         self.commit_button=controls.button(W.QDialogButtonBox.Apply)
         self.commit_button.clicked.connect(self.commit)
-        outer.addWidget(controls)
         self.table.itemChanged.connect(lambda:self.commit_button.setEnabled(False))
         self.editor.textChanged.connect(lambda:self.commit_button.setEnabled(False))
         self.write()
+        if not self.doc['grids'] and not self.doc['partitions']:
+            self.status.setText('Capture one shell or check a solid and its partitions.'
+                                if selection else 'Add a lump or plate to start an assembly.')
         if not selection:
             self.tabs.setCurrentIndex(1)
 
@@ -344,24 +359,25 @@ class AssemblyDialog(W.QDialog):
 
 def open_regions():
     import FreeCADGui as Gui
-    from .workbench import current
-    session=current()
+    from . import workbench
+    if editing():
+        return
+    session=workbench.current()
     selection=[s for s in Gui.Selection.getSelection() if hasattr(s,'Shape') and not hasattr(s,'FCSTEntityId')]
     new=session is None
     if new:
         from pathlib import Path
         import tempfile
         from .controller import Session
-        from .workbench import show
         session=Session.create(Path(tempfile.mkdtemp(prefix='fcst-assembly-')))
-        show(session)
-    dialog=AssemblyDialog(session,selection,Gui.getMainWindow())
+        workbench.show(session)
+    dialog=AssemblyDialog(session,selection)
     if new:
         def cancel():
             import FreeCAD as App
-            if not session.closed and session.store.snapshot()['revision']==0:
+            if (not session.closed and session.doc.Name in workbench.SESSIONS
+                    and session.store.snapshot()['revision']==0):
                 session.close()
                 App.closeDocument(session.doc.Name)
         dialog.rejected.connect(cancel)
-    dialog.show()
-    return dialog
+    return present(dialog,'Regions')

@@ -94,15 +94,30 @@ def main():
         editor=EntityEditor(session,templates[kind],panel)
         assert editor.value()==templates[kind]
         editor.close()
-    editor=EntityEditor(session,original['entities'][1],panel); editor.show()
+    panel.select_entity(original['entities'][1]['id'])
+    previous=panel.pages.currentWidget()
+    panel.fold.click()
+    Gui.runCommand('FCST_Edit')
+    editor=panel.lower.editor
+    assert isinstance(editor,EntityEditor) and editor.isVisible() and not editor.isWindow()
     before_invalid=session.store.snapshot()['revision']
     editor.fields['temperature'][1].setText('-1'); editor.fields['temperature'][2].setCurrentText('K')
     editor.commit(); assert editor.error.text() and session.store.snapshot()['revision']==before_invalid
+    panel.fold.click()
+    assert panel.pages.isHidden()
+    Gui.runCommand('FCST_Settings')
+    assert panel.lower.editor is editor and editor.isVisible()
+    assert editor.fields['temperature'][1].text()=='-1' and editor.error.text()
     editor.fields['temperature'][1].setText('36.85'); editor.fields['temperature'][2].setCurrentText('degC')
     editor.commit(); assert editor.result()==QtWidgets.QDialog.Accepted
     node=next(e for e in session.store.snapshot()['entities'] if e['id']==review.uid(4))
     assert abs(normalize(node)['temperature']['value']-310)<1e-12
-    options=SettingsEditor(session,panel); options.fields['samples'].setText('21'); options.commit()
+    assert panel.lower.editor is None and panel.pages.currentWidget() is previous and panel.pages.isHidden()
+    panel.fold.click()
+    Gui.runCommand('FCST_Settings')
+    options=panel.lower.editor
+    assert isinstance(options,SettingsEditor) and not options.isWindow()
+    options.fields['samples'].setText('21'); options.commit()
     assert options.result()==QtWidgets.QDialog.Accepted
     passed('HOST-EDITORS')
     load=dict(id=review.uid(9),kind='load',node_id=review.uid(4),power=dict(value=2000,unit='mW'))
@@ -234,9 +249,10 @@ def main():
     passed('HOST-COMPACT-RIBBON')
     def add(kind,changes=None):
         Gui.runCommand('FCST_Add_'+kind)
-        dialogs=[w for w in built.panel.findChildren(EntityEditor) if w.isVisible()]
+        dialogs=[w for w in built.panel.lower.findChildren(EntityEditor) if w.isVisible()]
         assert len(dialogs)==1
         dialog=dialogs[0]
+        assert dialog is built.panel.lower.editor and not dialog.isWindow()
         if changes: changes(dialog)
         identifier=dialog.entity['id']; dialog.commit()
         assert dialog.result()==QtWidgets.QDialog.Accepted,dialog.error.text()
@@ -408,6 +424,7 @@ def main():
     exec(compile((Path(os.environ['FCST_HOST_ROOT'])/'tools/cad_acceptance_payload.py').read_text(encoding='utf-8'),
                  'cad_acceptance_payload.py','exec'),namespace)
     namespace['check'](folder,wait,passed,os.environ['FCST_HOST_WORKER'])
+    passed('HOST-DOCKED-EDITORS')
     session.close();App.closeDocument(session.doc.Name)
     mark('final_render')
     session=Session.open(folder/'solved.fcst',folder/'render-reopened')

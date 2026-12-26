@@ -44,13 +44,19 @@ manager, history and heat-flow budgets. Choose a task in its header.
 time and units. The active case, revision, solve progress and cancellation
 remain on the left. Selecting another case clears the previous solve display.
 
-This first implementation of the [workbench design](ui-design.md) retains
-standalone dialogs for entity edits, subdivision previews, region assembly,
-meshing and solver settings. In **Properties**, Material and Optics create
+The [lower panel](ui-design.md#collapsible-lower-panel) also hosts entity
+edits, subdivision previews, region assembly, meshing and solver settings.
+For more vertical space, the project tree shares a tab strip with FreeCAD's
+Model tree when that tree is docked on the left. Collapse or switch documents
+to leave an edit pending. Starting another task in the same document brings
+the draft back. Save, Apply or Cancel restores the previous review page.
+During meshing the collapsed header includes **Cancel mesh**.
+
+In **Properties**, Material and Optics create
 definitions. Select an existing definition and choose Edit to change it.
 Editors expose quantities with units, entity references, enumerations and inert
 structured fields. The shared contract reader validates the complete proposed
-model; invalid edits remain in the dialog with a structured diagnostic.
+model. Invalid edits stay in the panel with a diagnostic beside the buttons.
 **Open analytic network** supplies an owned, geometry-free starting example.
 
 Use **Capture selected CAD face** to freeze a selected body's BREP and create its

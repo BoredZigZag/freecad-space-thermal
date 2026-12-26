@@ -10,7 +10,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from fcst_contracts import BUNDLE, ContractError, loads
 from fcst_app.persistence import PersistenceError, encode, reject
 from . import review
-from .icons import icon, decorate_buttons
+from .icons import icon
+from .tasks import Editor, TaskDock, form_column, scroll_page
 
 
 def diagnostic(error):
@@ -22,23 +23,27 @@ def diagnostic(error):
     return 'Operation failed; project remains available for recovery.'
 
 
-class EntityEditor(QtWidgets.QDialog):
+class EntityEditor(Editor):
     """Schema-derived scalar/quantity/reference form plus inert structured fields."""
     def __init__(self, session, entity, parent=None):
         super().__init__(parent)
         self.setObjectName('FCSTEntityEditor')
-        self.setWindowTitle('Edit '+entity['kind'].title())
-        self.resize(590, 620)
+        model = session.store.snapshot()
+        identifiers = [item['id'] for item in model['entities']]
+        creating = entity['id'] not in identifiers
+        self.setWindowTitle(('Add ' if creating else 'Edit ')+entity['kind'].title()+'  ·  '+entity['id'][-8:])
         self.session, self.entity = session, deepcopy(entity)
-        self.revision = session.store.snapshot()['revision']
+        self.revision = model['revision']
         self.fields = {}
         layout = QtWidgets.QVBoxLayout(self)
-        title = QtWidgets.QLabel('THERMAL MODEL  /  '+entity['kind'].upper())
-        layout.addWidget(title)
-        scroll = QtWidgets.QScrollArea(); scroll.setWidgetResizable(True)
-        body = QtWidgets.QWidget(); form = QtWidgets.QFormLayout(body)
+        body = QtWidgets.QWidget()
+        columns = QtWidgets.QHBoxLayout(body)
+        properties, relations = form_column(), form_column()
+        columns.addLayout(properties, 1)
+        columns.addLayout(relations, 1)
         schema = BUNDLE['schemas']['model']['$defs'][entity['kind']]
-        for key, value in {**entity,'label':entity.get('label','')}.items():
+        for key, value in {'label':entity.get('label',''), **entity}.items():
+            form = relations if key in ('id','kind') or key.endswith('_id') or isinstance(value,list) else properties
             if key in ('id', 'kind'):
                 label = QtWidgets.QLabel(str(value)); label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
                 form.addRow(key.title(), label)
@@ -55,8 +60,7 @@ class EntityEditor(QtWidgets.QDialog):
                 self.fields[key] = ('quantity', scalar, unit)
             elif key.endswith('_id'):
                 widget = QtWidgets.QComboBox(); widget.setEditable(True)
-                for e in session.store.snapshot()['entities']:
-                    widget.addItem(e['id'])
+                widget.addItems(identifiers)
                 widget.setCurrentText(str(value))
                 self.fields[key] = ('reference', widget)
             elif 'enum' in field_schema:
@@ -70,13 +74,11 @@ class EntityEditor(QtWidgets.QDialog):
                 self.fields[key] = ('number' if type(value) in (int,float) else 'text', widget)
             widget.setObjectName('FCSTField_'+key)
             form.addRow(key.replace('_',' ').title(), widget)
-        scroll.setWidget(body); layout.addWidget(scroll)
+        layout.addWidget(scroll_page(body), 1)
         self.error = QtWidgets.QLabel(); self.error.setObjectName('FCSTEditorError'); self.error.setWordWrap(True)
-        layout.addWidget(self.error)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
         buttons.setObjectName('FCSTEditorButtons'); buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject)
-        decorate_buttons(buttons)
-        layout.addWidget(buttons)
+        self.footer(layout, self.error, buttons)
 
     def value(self):
         entity = deepcopy(self.entity)
@@ -105,23 +107,30 @@ class EntityEditor(QtWidgets.QDialog):
             self.error.setText(diagnostic(e))
 
 
-class SettingsEditor(QtWidgets.QDialog):
+class SettingsEditor(Editor):
     def __init__(self, session, parent=None):
         super().__init__(parent)
         self.setWindowTitle('Solver settings'); self.setObjectName('FCSTSolverSettings')
         self.session = session; self.fields = {}
-        form = QtWidgets.QFormLayout(self)
+        layout = QtWidgets.QVBoxLayout(self)
+        body = QtWidgets.QWidget()
+        columns = QtWidgets.QHBoxLayout(body)
+        timing, precision = form_column(), form_column()
+        columns.addLayout(timing, 1)
+        columns.addLayout(precision, 1)
         for key, value in session.options.items():
+            form = timing if key in ('mode','start','end') else precision
             if key=='mode':
                 edit=QtWidgets.QComboBox();edit.addItems(['steady','transient']);edit.setCurrentText(value)
             else:edit = QtWidgets.QLineEdit(str(value))
             edit.setObjectName('FCSTSetting_'+key)
             self.fields[key] = edit
             form.addRow(key.replace('_',' ').title(), edit)
-        self.error = QtWidgets.QLabel(); form.addRow(self.error)
+        layout.addWidget(scroll_page(body), 1)
+        self.error = QtWidgets.QLabel()
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject); form.addRow(buttons)
-        decorate_buttons(buttons)
+        buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject)
+        self.footer(layout, self.error, buttons)
 
     def commit(self):
         try:
@@ -315,24 +324,8 @@ class ReviewPanel(QtWidgets.QDockWidget):
         return button
 
     def build_lower_panel(self, window):
-        self.lower = QtWidgets.QDockWidget('FCST • Tasks', window)
-        self.lower.setObjectName('FCSTLowerDock')
-        self.lower.setFeatures(QtWidgets.QDockWidget.NoDockWidgetFeatures)
-        self.lower.setAllowedAreas(QtCore.Qt.BottomDockWidgetArea)
-        header = QtWidgets.QWidget()
-        line = QtWidgets.QHBoxLayout(header)
-        line.setContentsMargins(6, 2, 6, 2)
-        self.task = QtWidgets.QComboBox()
-        self.task.setObjectName('FCSTTask')
-        self.task.setAccessibleName('Lower panel task')
-        line.addWidget(self.task)
-        line.addStretch()
-        self.fold = self.button('Collapse', 'Collapse', self.toggle_lower)
-        line.addWidget(self.fold)
-        self.lower.setTitleBarWidget(header)
-        self.expanded_height = 210
-        self.pages = QtWidgets.QStackedWidget()
-        self.lower.setWidget(self.pages)
+        self.lower = TaskDock(window)
+        self.pages, self.task, self.fold = self.lower.pages, self.lower.task, self.lower.fold
         self.assignments = QtWidgets.QTableWidget(0, 3)
         self.assignments.setObjectName('FCSTAssignments')
         self.assignments.setHorizontalHeaderLabels(['Entity', 'Mapping', 'State'])
@@ -402,33 +395,26 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.setVisible(visible)
         self.lower.setVisible(visible)
 
-    def toggle_lower(self):
-        collapse = not self.pages.isHidden()
-        if collapse:
-            self.expanded_height = self.lower.height()
-        self.pages.setHidden(collapse)
-        self.fold.setIcon(icon('Expand' if collapse else 'Collapse'))
-        self.fold.setText('Expand' if collapse else 'Collapse')
-        self.lower.setMaximumHeight(self.lower.titleBarWidget().sizeHint().height()+4
-                                    if collapse else 16777215)
-        if not collapse:
-            self.parentWidget().resizeDocks([self.lower], [self.expanded_height], QtCore.Qt.Vertical)
 
     def switch_page(self, index):
+        if self.lower.editor is not None:
+            return
         self.pages.setCurrentIndex(min(index, 2))
         if index >= 2:
             self.results.setCurrentIndex(index-2)
         if self.pages.isHidden():
-            self.toggle_lower()
+            self.lower.toggle()
 
     def open_task(self, name):
+        if self.lower.resume():
+            return
         overlay = {'Contours':'temperature', 'Flux':'heat_flux', 'Normals':'normals', 'Axes':'material_axes'}
         if name in overlay:
             self.overlay_mode.setCurrentIndex(self.overlay_mode.findData(overlay[name]))
             name = 'History' if name in ('Contours','Flux') else 'Budget'
         self.task.setCurrentIndex(self.task.findData(name))
         if self.pages.isHidden():
-            self.toggle_lower()
+            self.lower.toggle()
         self.lower.raise_()
 
     def inspect_selection(self):
@@ -530,21 +516,28 @@ class ReviewPanel(QtWidgets.QDockWidget):
             iterator+=1
 
     def edit_selected(self):
+        if self.lower.resume():
+            return
         if self.selected in self.session.subdivisions:
             from .subdivision import open_dialog
             return open_dialog()
         entity=next((e for e in self.session.store.snapshot()['entities'] if e['id']==self.selected),None)
         if entity:
-            dialog=EntityEditor(self.session,entity,self); dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose); dialog.show()
+            return self.lower.begin(EntityEditor(self.session, entity), 'Edit')
 
     def edit_settings(self):
-        dialog=SettingsEditor(self.session,self); dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose); dialog.show()
+        if not self.lower.resume():
+            return self.lower.begin(SettingsEditor(self.session), 'Settings')
 
     def undo(self):
+        if self.lower.resume():
+            return
         try: self.session.undo(); self.refresh()
         except ValueError as e: self.status.setText(diagnostic(e))
 
     def solve(self):
+        if self.lower.resume():
+            return
         if self.session.job and self.session.job.state in ('queued','running'): return
         if not self.worker:
             path,_=QtWidgets.QFileDialog.getOpenFileName(self,'Select the FCST native worker','','Executable (*.exe)')
@@ -568,7 +561,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.progress.setRange(0,0 if running else 1); self.progress.setValue(1 if state=='succeeded' else 0)
         if state=='succeeded':
             self.refresh()
-            if not self.pages.isHidden() and self.task.currentData() == 'Cases':
+            if self.lower.editor is None and not self.pages.isHidden() and self.task.currentData() == 'Cases':
                 self.task.setCurrentIndex(self.task.findData('History'))
 
     def cancel_job(self):

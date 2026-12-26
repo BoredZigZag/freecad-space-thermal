@@ -52,9 +52,22 @@ and restore. Keep progress and cancellation accessible while collapsed.
 Scope the panel and its data to the active document. Hide both docks when
 leaving the workbench. Restore only the active project's docks on return.
 
-The following views guide migration. Keep existing validated dialogs for
-operations that still require separate editors. Never display sample commands
-or synthetic values as if they were available in the installed application.
+Use this same dock for subdivision, meshing, assembly, entity edits and
+solver settings. Replace the task picker with an icon and the editor title
+while editing. Keep the diagnostic and action buttons below the scrolling
+fields. A second task request brings the pending edit back into view.
+Save, Apply or Cancel returns to the previous review page and fold state.
+Escape cancels when focus is in the editor. A CAD source without a thermal
+project can own a temporary subdivision or meshing panel.
+
+Keep the subdivision grid beside the inputs across all tabs. Automatic FEM
+hands the selected shape to the mesh editor. Show material and mesh inputs
+beside face conditions. Keep mesh progress and Cancel mesh available in the
+folded header. Put CAD coverage and assembly links on separate tabs.
+Separate editable entity properties from identifiers and references.
+
+The following views guide migration. Never display sample commands or
+synthetic values as if they were available in the installed application.
 
 | Open | Lower dock | What stays visible in the viewport |
 | --- | --- | --- |
