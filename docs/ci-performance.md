@@ -1,5 +1,70 @@
 # CI execution and public download caches
 
+## Structured inputs and heat-flow review
+
+[Foundation run 51966730282](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51966730282)
+took 641 s from first job start through the gate. The longest path ran
+through Embree (613 s), scheduling gaps (3 s) and the gate (25 s).
+Unit tests took 114 s. Windows Debug (403 s) and Release (362 s) overlapped
+the package build. Both used warm caches with three and two jobs respectively.
+Radiation led Debug at 174.781 s. Host acceptance took 136.406 s in Debug
+and led Release at 159.297 s. The package and radiation workloads are
+independent of these widget changes.
+
+A hidden results table can defer building named rows until opened. Six
+alternating pairs in one installed FreeCAD process updated a synthetic
+256-node table through 61 samples. Median time was 32.23 ms (31.26–34.79)
+when building every hidden sample and 0.84 ms (0.73–1.95) when building
+the final sample on demand. All 256 final values matched in every trial.
+The installed checks also compare displayed rows with native results.
+This measures table updates only. The timing baseline is unchanged.
+
+## Tree and task windows
+
+[Foundation run 51894808456](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51894808456)
+took 800 s from the first job start through the gate. The unit job took
+113 s, Windows Debug 654 s, the gate 27 s and gaps 6 s. Release (369 s)
+and Embree (646 s) ran in parallel. Both Windows configurations used warm
+caches on four logical CPUs, with three Debug and two Release jobs.
+The drivers took 592.891 s and 306.875 s. Debug spatial discretization
+led at 294.843 s. Radiation took 281.875 s. Host acceptance took 247.125 s
+in Debug and led Release at 167.297 s. Compared with the preceding run,
+several independent Debug stages grew together while Release stayed close.
+A single pair cannot isolate a UI cost.
+
+The workbench can avoid rebuilding hidden assignment cells on every tree
+refresh. In one warm installed FreeCAD process, six alternating pairs each
+refreshed a four-entity model 25 times and opened the assignments once.
+Both paths displayed four rows. Populating the hidden table at each refresh
+took a median 98.40 ms (93.83–111.89). Populating it on demand took 92.27 ms
+(88.45–95.95). This measures repeated UI refreshes only. Keep the existing
+numerical, rendering and installation checks and the timing baseline.
+
+## Compact ribbon and lower panel
+
+The [passing pre-change run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51852881393)
+used warm caches. The job span was 639 s from first start through the gate.
+Unit tests (115 s), Debug (498 s) and the gate (21 s) formed the critical
+path with scheduling gaps. Embree (515 s) and Release (385 s) overlapped it.
+Configured drivers took 439.485 s and 325.062 s. Debug radiation remained
+largest at 226.421 s, followed by spatial discretization at 202.578 s.
+Host acceptance took 173.329 s in Debug and led Release at 169.719 s.
+The host warnings merit attention in both builds. The 60 and 61 processes
+used 170.391 s and 170.625 s of CPU time respectively.
+
+The wide plot increases pixel count. The hypothesis was that avoiding a Qt
+call per pixel could offset the larger render check. Three alternating pairs
+in one warm pinned Windows GUI process used the same synthetic contour and
+chart, the same predicates and every pixel. Scalar scans took 1.3238, 1.2443
+and 1.2107 s. RGBA buffer scans took 0.0158, 0.0119 and 0.0128 s. All six
+found 36,845 blue and 41,487 teal contour pixels and 4,667 chart pixels.
+The retained check uses the host's NumPy. These are local scan timings only.
+The initial whole-host comparison was discarded because the source set
+changed before the supervisor verified its receipt. No end-to-end speedup
+is inferred. Radiation, spatial workloads, parallelism, thresholds, baseline
+and both configurations are unchanged. The new UI checks share each existing
+installed-host process.
+
 ## WP-19 release candidate
 
 The passing main Foundation run took 629 seconds from first job start to gate
@@ -1120,3 +1185,36 @@ registers measured medians of 14.74 µs before and 27.70 µs after the amendment
 registers. The regression test runs in the existing unit suite. The amendment
 changes product release prerequisites while retaining the configured stage
 order, timing baseline, acceptance cases and criteria.
+
+## Public workflow checks
+
+[Foundation run 51850061806](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51850061806)
+used cold caches. From first job start through the gate, unit tests took
+119 s, Windows Debug 672 s, the gate 25 s and gaps 4 s. Release (342 s)
+and Embree (623 s) overlapped this 820 s path. Radiation took 319.218 s
+with three Debug workers. Host acceptance took 142.703 s with two Release
+workers. Workflow lint took 0.203 s in Debug and 0.140 s in Release.
+
+The public runner checks reuse each parsed workflow within a single lint
+invocation. Seven alternating local Python pairs checked the same four
+workflow files before and after the change. Both versions passed. Median
+lint time fell from 139.17 ms (123.92–145.76) to 46.07 ms (44.12–56.44).
+This measures parsing and validation only. Hosted impact is unmeasured.
+The baseline, numerical workloads and worker counts remain unchanged.
+
+## Docked workbench editors
+
+[Foundation run 51891603742](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51891603742)
+used warm Windows caches. Unit tests (100 s), Debug (484 s), the gate
+(27 s) and gaps (4 s) took 615 s from first job start to gate completion.
+Release (383 s) and Embree (581 s) ran concurrently. Debug radiation
+(222.906 s) and spatial discretization (197.953 s) were outside the editor
+change. Host acceptance took 172.750 s in Debug and led Release at 169.984 s.
+
+The editor can reuse the revision snapshot for all reference lists. Six
+alternating local pairs prepared 100 conductor forms' reference data each
+using the same four-entity example. All revisions and both lists matched.
+Median time fell from 381.95 ms (361.32–465.88) to 130.45 ms (122.05–227.24).
+This isolates store reads and list preparation. It excludes Qt layout and
+does not establish a hosted speedup. The installed host gains a required
+editor case. Numerical workloads and the timing baseline are unchanged.

@@ -136,15 +136,56 @@ def check(folder,wait,passed,worker):
     import FreeCADGui as Gui
     from PySide6 import QtCore,QtWidgets,QtTest
     from fcst_host.cad_dialog import open_selected
+    from fcst_host.tasks import active_editor
     from fcst_host import workbench
     App.setActiveDocument(doc.Name);Gui.Selection.clearSelection();Gui.Selection.addSelection(solid)
     dialog=open_selected();dialog.findChild(QtWidgets.QDoubleSpinBox,'FCSTCad_size').setValue(.5)
-    dialog.findChild(QtWidgets.QPlainTextEdit, 'FCSTCadConditions').setPlainText(json.dumps([
-        {**contact, 'from_face_ref': left['ref'], 'to_face_ref': right['ref']}]))
+    assert active_editor() is dialog and dialog.isWindow()
+    assert dialog.findChild(QtWidgets.QDoubleSpinBox,'FCSTCad_size').height()>=30
+    assert not dialog.findChildren(QtWidgets.QPlainTextEdit)
+    dialog.pages.setCurrentIndex(1)
+    dialog.conditions.add_button.click()
+    card_row=dialog.conditions.rows[0]
+    dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok).click()
+    assert dialog.job is None and active_editor() is dialog and dialog.isVisible()
+    before_mesh={obj.Name for obj in doc.Objects}
+    for kind,key,unit in [('Temperature','temperature','K'),('Total power','total_power','W'),
+                          ('Surface flux','surface_flux','W/m2')]:
+        card_row.kind.setCurrentText(kind)
+        card_row.fields[key].setText('300')
+        assert card_row.value()==dict(kind=key,face_ref='Face1',value=dict(value=300,unit=unit))
+    card_row.kind.setCurrentText('Convection')
+    card_row.fields['ambient'].setText('290')
+    card_row.fields['coefficient'].setText('8')
+    assert card_row.value()['ambient_temperature']==dict(value=290,unit='K')
+    next(b for b in dialog.conditions.findChildren(QtWidgets.QPushButton) if b.text()=='Remove').click()
+    assert dialog.conditions.value()==[]
+    dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok).click()
+    job=dialog.job
+    assert job.state=='running' and dialog.isVisible()
+    dialog.close()
+    wait(lambda:job.notified)
+    assert job.state=='cancelled' and active_editor() is None and App.ActiveDocument==doc
+    assert {obj.Name for obj in doc.Objects}==before_mesh
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(solid)
+    dialog=open_selected()
+    dialog.findChild(QtWidgets.QDoubleSpinBox,'FCSTCad_size').setValue(.5)
+    row=dialog.conditions.add()
+    row.kind.setCurrentText('Contact between faces')
+    row.face.setCurrentIndex(row.face.findData(left['ref']))
+    row.other.setCurrentIndex(row.other.findData(right['ref']))
+    for field in ('area_m2','minimum_temperature_K','maximum_temperature_K','maximum_power_W','calibration_id'):
+        row.fields[field].setText(str(contact[field]))
+    row.fields['coefficient'].setText(str(contact['coefficient_SI']))
+    assert row.value()=={**contact,'from_face_ref':left['ref'],'to_face_ref':right['ref']}
     outcome=[];dialog.finished.connect(outcome.append)
     ticks=[];timer=QtCore.QTimer();timer.timeout.connect(lambda:ticks.append(True));timer.start(1)
-    QtTest.QTest.mouseClick(dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok),QtCore.Qt.LeftButton)
-    wait(lambda:bool(outcome));timer.stop()
+    button=dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.Ok)
+    wait(lambda:button.visibleRegion().contains(button.rect().center()))
+    assert button.isVisible() and button.isEnabled()
+    QtTest.QTest.mouseClick(button,QtCore.Qt.LeftButton)
+    wait(lambda:bool(outcome) or dialog.job is None);timer.stop()
     assert outcome==[QtWidgets.QDialog.Accepted] and ticks
     created=workbench.current();assert len(created.thermal_input['spatial']['contacts']) == 1
     created.close();App.closeDocument(created.doc.Name);App.closeDocument(doc.Name)
@@ -167,6 +208,7 @@ def check_subdivision(folder,wait,worker):
     from fcst_host import workbench
     from fcst_host.controller import Session
     from fcst_host.subdivision import from_shape,open_dialog
+    from fcst_host.tasks import active_editor
     from fcst_host.widgets import NativeJob
     assert from_shape(Part.makePlane(400,300))['kind']=='plate'
     assert from_shape(Part.makeCylinder(20,60))['mode']=='lumped'
@@ -178,11 +220,26 @@ def check_subdivision(folder,wait,worker):
     doc.recompute()
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(body)
+    trial=open_dialog()
+    trial.mode.setCurrentText('Automatic FEM')
+    trial.ok.click()
+    mesh=active_editor()
+    assert mesh.objectName()=='FCSTCadMesher' and mesh.isWindow()
+    mesh.reject()
+    assert active_editor() is None and App.ActiveDocument==doc
     dialog=open_dialog()
+    assert active_editor() is dialog and dialog.isWindow()
+    assert dialog.axes[0][1].height()>=30 and dialog.axes[0][2].height()>=30
     assert dialog.kind.currentText()=='brick' and dialog.mode.currentText()=='Manual'
     for row,count in zip(dialog.axes,[4,3,2]):
         row[2].setValue(count)
     assert dialog.preview.view['physical_nodes']==24 and len(dialog.preview.view['links'])==46
+    other=App.newDocument('OtherSource')
+    assert dialog.isHidden() and active_editor() is None
+    App.setActiveDocument(doc.Name)
+    assert active_editor() is dialog and dialog.isVisible()
+    assert dialog.preview.isVisible() and dialog.preview.view['physical_nodes']==24
+    App.closeDocument(other.Name)
     dialog.ends.setChecked(True)
     assert dialog.preview.view['reservoirs']==2
     QtWidgets.QApplication.processEvents()
@@ -241,10 +298,32 @@ def check_curves(folder):
     for row,length,count in zip(dialog.axes,[.1,.4,.01],[2,4,1]):
         row[1].setValue(length)
         row[2].setValue(count)
-    dialog.fields['spacing'].setText('[[0,0,1],null]')
+    dialog.tabs.setCurrentIndex(2)
+    cuts=dialog.options.cuts[0]
+    cuts.custom.click()
+    cuts.table.item(0,1).setText('0')
     assert not dialog.ok.isEnabled()
-    dialog.fields['spacing'].setText('[[0,0.25,1],null]')
-    dialog.fields['numbering'].setText('{"submodel":"Disk","start":41,"order":[1,0]}')
+    cuts.table.item(0,1).setText('0.25')
+    dialog.options.enabled.click()
+    dialog.options.name.setText('Disk')
+    dialog.options.start.setValue(41)
+    dialog.options.order.setCurrentIndex(1)
+    assert dialog.request()['numbering']==dict(submodel='Disk',start=41,order=[1,0])
+    dialog.resize(660,510)
+    dialog.findChild(QtWidgets.QSplitter).setSizes([280,330])
+    QtWidgets.QApplication.processEvents()
+    assert dialog.tabs.picker.isVisible() and dialog.tabs.bar.isHidden()
+    dialog.tabs.picker.setCurrentIndex(3)
+    assert dialog.tabs.stack.currentIndex()==3
+    patch=dialog.incident.add()
+    patch.amount.setText('8')
+    assert dialog.request()['incident']==[dict(source='surface',face='surface',bounds=[[0,1],[0,1]],power_W=8)]
+    next(b for b in dialog.incident.findChildren(QtWidgets.QPushButton) if b.text()=='Remove').click()
+    dialog.tabs.setCurrentIndex(2)
+    dialog.resize(1080,620)
+    dialog.findChild(QtWidgets.QSplitter).setSizes([650,370])
+    QtWidgets.QApplication.processEvents()
+    assert dialog.tabs.bar.isVisible() and dialog.tabs.bar.sizeHint().width()<=dialog.tabs.width()
     QtWidgets.QApplication.processEvents()
     view=dialog.preview.view
     assert '0.075, 0.225' in dialog.widths.toPlainText() and 'rad' in dialog.widths.toPlainText()
@@ -274,7 +353,9 @@ def check_regions(folder):
     from fcst_app import assembly
     from fcst_host import workbench
     from fcst_host.controller import Session
-    from fcst_host.regions import AssemblyDialog, capture, reconcile, regions
+    import FreeCADGui as Gui
+    from fcst_host.tasks import active_editor
+    from fcst_host.regions import open_regions, capture, reconcile, regions
     from fcst_app.persistence import PersistenceError
     def fails(fn,code):
         try:fn()
@@ -305,15 +386,41 @@ def check_regions(folder):
             obj.Shape=shape
             selection.append(obj)
         session.doc.recompute()
-    dialog=AssemblyDialog(session,selection)
+    Gui.Selection.clearSelection()
+    for obj in selection:
+        Gui.Selection.addSelection(obj)
+    dialog=open_regions()
+    assert active_editor() is dialog and dialog.isWindow()
     dialog.measure(False)
     assert dialog.table.rowCount()==3,dialog.status.text()
     dialog.group()
     assert 'conductance_required' in dialog.status.text(),dialog.status.text()
+    assert dialog.grids.rowCount()==3 and dialog.links.rowCount()==0
+    from PySide6 import QtCore, QtWidgets
+    from fcst_host.subdivision import SubdivisionDialog
+    revision=session.store.snapshot()['revision']
+    dialog.grids.selectRow(0)
+    def modify_grid():
+        child=dialog.findChild(SubdivisionDialog)
+        child.values['temperature_K'].setValue(305)
+        child.ok.click()
+        if child.isVisible():
+            child.reject()
+    QtCore.QTimer.singleShot(50,modify_grid)
+    dialog.edit_grid()
+    assert dialog.doc['grids'][0]['temperature_K']==305
+    assert session.store.snapshot()['revision']==revision
     for index in (1,2):
         dialog.right.setCurrentIndex(index)
         dialog.link()
     assert dialog.commit_button.isEnabled(),dialog.status.text()
+    assert dialog.links.rowCount()==2
+    dialog.links.setCurrentCell(1,0)
+    dialog.change_link(True)
+    assert not dialog.commit_button.isEnabled() and dialog.links.rowCount()==1
+    dialog.right.setCurrentIndex(2)
+    dialog.link()
+    assert dialog.commit_button.isEnabled() and dialog.links.rowCount()==2
     dialog.commit()
     assert session.assembly,dialog.status.text()
     nodes=[e for e in session.store.snapshot()['entities'] if e['kind']=='node']
@@ -335,7 +442,8 @@ def check_mixed(folder,wait,worker):
     from fcst_host import workbench
     from fcst_host.controller import Session
     from fcst_host.widgets import NativeJob
-    from fcst_host.regions import AssemblyDialog
+    from fcst_host.tasks import active_editor
+    from fcst_host.regions import open_regions
     from fcst_app.subdivision import generate
     from fcst_app.persistence import PersistenceError
     namespace={}
@@ -344,9 +452,30 @@ def check_mixed(folder,wait,worker):
     value,_,doc=namespace['fixture']()
     session=Session.create(folder/'mixed',thermal_input=value)
     workbench.show(session)
-    dialog=AssemblyDialog(session,[])
+    dialog=open_regions()
+    assert active_editor() is dialog and dialog.isWindow()
+    from PySide6 import QtCore, QtWidgets
+    from fcst_host.forms import Records
+    from fcst_host.tasks import Editor
     dialog.doc=doc
     dialog.write()
+    dialog.links.setCurrentCell(1,0)
+    def accept_weights():
+        window=dialog.findChild(Editor)
+        rows=window.findChild(Records)
+        rows.rows[0].weight.setText('0.25')
+        buttons=window.findChild(QtWidgets.QDialogButtonBox)
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).click()
+        if window.isVisible():
+            rows.rows[0].weight.setText('0.5')
+            buttons.button(QtWidgets.QDialogButtonBox.Ok).click()
+        if window.isVisible():
+            window.reject()
+    QtCore.QTimer.singleShot(50,accept_weights)
+    dialog.weighted(dialog.right)
+    assert dialog.right.currentText()=='Weighted port (2 points)'
+    assert dialog.right.currentData()==doc['links'][1]['b']
+    dialog.change_link(False)
     assert dialog.commit_button.isEnabled(),dialog.status.text()
     dialog.commit()
     assert session.assembly,dialog.status.text()

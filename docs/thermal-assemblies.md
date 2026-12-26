@@ -21,13 +21,16 @@ edit history. Neither Gmsh nor the original CAD document is needed for replay.
 3. Give pieces the same group name for one isothermal region. Blank counts
    create a lump at the area or volume weighted centroid. A single recognized
    planar rectangle or box accepts manual counts such as `4,3` or `2,2,2`.
-   Choose **Build groups and review interfaces**. Set SI material properties,
-   initial temperatures, loads and shell thickness in the editable recipes.
+   Choose **Build groups and review interfaces**. On **Grids**, select a component and
+   choose **Edit grid** to set SI material properties, initial temperature,
+   loads and shell thickness. Closing that editor without applying leaves
+   the draft unchanged.
    Default density is 2700 kg/m³, specific heat 900 J/(kg K), conductivity
    200 W/(m K) and shell thickness 1 mm.
 4. In **Assembly**, select the two endpoints, enter the total conductance
-   in W/K and choose **Add link**. You can add independent lumps and plates.
-   **Refresh ports and preview** checks the edited document and displays
+   in W/K and choose **Add link**. Select a link to update its
+   endpoints or conductance, or remove it. Use **Grids** to add independent
+   lumps and plates. The preview updates after changes and displays
    node counts, dynamic capacity and manual power. Every manual component
    needs a thermal path into the assembly. Apply commits all changes together.
 5. Solve and select a node for its temperature history. The FEM contour uses
@@ -54,8 +57,9 @@ Measuring new CAD requires the FreeCAD host.
 Each link has `a`, `b` and a positive `conductance_W_K`. Use an object ID
 with port `lump` for a single node, or `min` or `max` for a Cartesian X end.
 A FEM endpoint supplies a list of distinct point IDs and positive weights
-summing to one. The editor lists point IDs and coordinates. Enter multiple
-points and their weights in the recipe to distribute a link over a face.
+summing to one. Use **Weight source points** or **Weight target points** to select
+mesh points by number and coordinates. Enter the weights and choose OK,
+then add or update the link.
 Rendering triangles play no role in these weights.
 
 Manual end weights are the local areas divided by total area. Each pair

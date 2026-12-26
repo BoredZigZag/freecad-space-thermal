@@ -24,7 +24,9 @@ def check(folder, wait, rejects, worker):
         editor.commit()
         assert editor.result() == QtWidgets.QDialog.Accepted, editor.error.text()
         editor.deleteLater()
-    panel.cases.setCurrentIndex(panel.cases.findData(CASE))
+    panel.open_task('Cases')
+    panel.case_table.setCurrentCell(next(row for row in range(panel.case_table.rowCount())
+                                         if panel.case_table.item(row,0).data(QtCore.Qt.UserRole)==CASE),0)
     assert session.case_id == CASE
     expected_hash = semantic_hash(session.store.snapshot())
     session.save(folder/'p0.FCStd', folder/'p0.fcst')
@@ -36,6 +38,7 @@ def check(folder, wait, rejects, worker):
     panel.worker = worker
     assert session.case_id == CASE
     assert semantic_hash(session.store.snapshot()) == expected_hash
+    panel.open_task('Cases')
     QtTest.QTest.mouseClick(panel.run, QtCore.Qt.LeftButton)
     wait(lambda: session.job is not None and session.job.state not in ('queued', 'running'))
     assert session.job.state == 'succeeded', session.job.state
@@ -56,7 +59,21 @@ def check(folder, wait, rejects, worker):
         target = review.colour(values[-1][index], lower, upper)
         contour_error = max(contour_error, *(abs(a-b) for a,b in zip(obj.ViewObject.ShapeColor, target)))
     assert contour_error <= criteria['contour_rgb_error']
-    assert 'radiation in W' in panel.budget.toPlainText()
+    panel.budget.quantity.setCurrentText('Radiation in')
+    assert panel.budget.quantity.currentText()=='Radiation in' and panel.budget.model.headers[1]=='Power (W)'
+    for identifier,label,row in panel.budget.model.rows:
+        assert identifier not in label and row[0]==session.result['samples'][-1]['radiation_in_W'][session.result['node_ids'].index(identifier)]
+    # A change of case must not relabel the previous case's contours or history.
+    assert result['case_id'] == CASE
+    panel.case_table.setCurrentCell(0,0)
+    assert session.result is None and not panel.history.points and not panel.time.isEnabled()
+    rejects(lambda: session.load_result(result_id), 'result_case_mismatch')
+    panel.open_task('Cases')
+    panel.case_table.setCurrentCell(next(row for row in range(panel.case_table.rowCount())
+                                         if panel.case_table.item(row,0).data(QtCore.Qt.UserRole)==CASE),0)
+    session.load_result(result_id)
+    panel.refresh()
+    assert panel.time.isEnabled()
 
     load = deepcopy(next(e for e in session.store.snapshot()['entities'] if e['id'] == LOAD))
     editor = EntityEditor(session, load, panel)

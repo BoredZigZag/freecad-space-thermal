@@ -270,11 +270,17 @@ def query_result(store, result_id, *, historical=False):
         submitted=submitted.get('thermal_input',submitted)
         if not isinstance(submitted,dict) or submitted.get('model')!=value['model']:reject('result_identity')
         if artifact[4]!=[request[0]]:reject('result_identity')
-    elif value.get('schema_version')!=1:reject('result_identity')
+    elif value.get('schema_version')==1:
+        submitted=value.get('input')
+        if not isinstance(submitted,dict):reject('result_identity')
+        submitted=submitted.get('thermal_input',submitted)
+        if not isinstance(submitted,dict):reject('result_identity')
+    else:reject('result_identity')
     if (derived['semantic_hash'] != semantic_hash(value['model'])
             or derived['revision'] != value['model']['revision']):
         reject('result_identity')
     result = validate_result(value['result'], value['model'])
+    result['case_id'] = submitted.get('case_id')
     result['historical'] = derived['stale'] or value['model'] != state['model']
     if result['historical'] and not historical:
         reject('stale_result')

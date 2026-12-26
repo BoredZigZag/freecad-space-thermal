@@ -347,6 +347,19 @@ There is no independent requirement to implement a fixed set of full STEP-TAS co
 
 ## 8. Analyst workflow and results
 
+The [FCST workbench design](../docs/ui-design.md) controls the presentation
+of UX-001 through UX-009. Use the compact ribbon with Model, Properties,
+Analysis, Cases & Solve and Results. Keep only the feature tree in the
+permanent FCST sidebar. Provide icon-labeled actions and dropdown menus.
+Open editors, assignments, case controls and result views in closable,
+resizable windows. No FCST bottom bar is present. Closing review windows
+preserves sample, units and running solves. Keep cancellation reachable
+from the menu and the case manager. Use typed forms for structured data
+and readable names with units in heat-flow tables. Keep every page reachable
+by its full name when the window narrows. Preserve the selection, case and
+camera across workflow changes. The requirements below
+govern functional scope and acceptance.
+
 The [manual subdivision design](../docs/manual-subdivision.md) defines the
 count, placement and mapping rules for the native v1 amendment. A count is
 a physical node count along a local axis. A 4 by 3 plate has 12 nodes before

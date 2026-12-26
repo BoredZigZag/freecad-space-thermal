@@ -63,7 +63,10 @@ class Observer:
 
     def slotActivateDocument(self, doc):
         if self.session.panel:
-            self.session.panel.setVisible(doc==self.session.doc)
+            from . import workbench
+            self.session.panel.show_project(workbench.ACTIVE and doc == self.session.doc)
+            if workbench.RIBBON is not None:
+                workbench.RIBBON.sync()
 
 
 class ViewProvider:
@@ -647,6 +650,8 @@ class Session:
         if self.diverged:
             reject('host_reconciliation_required')
         result = review.query_result(self.store, result_id)
+        if result['case_id'] != self.case_id:
+            reject('result_case_mismatch')
         if self.spatial_view is not None:self.spatial_view.hide()
         self.spatial_view,self.spatial_id=None,None
         self.result = result
@@ -694,7 +699,12 @@ class Session:
         if self.spatial_view is not None:
             self.spatial_view.remove_overlay()
         if self.panel is not None:
+            from . import workbench
+            workbench.SESSIONS.pop(self.doc.Name, None)
+            self.panel.close_windows()
             self.panel.close();self.panel.deleteLater()
+            if workbench.RIBBON is not None:
+                workbench.RIBBON.sync()
         self.closed = True
         App.removeDocumentObserver(self.observer)
         self.store.close()

@@ -4,14 +4,16 @@ from copy import deepcopy
 from itertools import product
 from pathlib import Path
 import math
-import json
 import tempfile
 
 from PySide6 import QtCore, QtGui, QtWidgets as W
 from fcst_app import subdivision as fd
 from fcst_app.persistence import reject
-from fcst_contracts import loads
+from .forms import Pages, Records
+from .grid_forms import GridOptions, Interface, Patch
 from .controller import Session, shape_signature
+from .tasks import Editor, QuantityBox, editing, present, scroll_page, form_column
+from .icons import icon
 
 
 def from_shape(shape):
@@ -174,12 +176,14 @@ class GridPreview(W.QWidget):
         painter.end()
 
 
-class SubdivisionDialog(W.QDialog):
-    def __init__(self,session,part,existing,parent):
+class SubdivisionDialog(Editor):
+    preferred_size = (1020, 650)
+
+    def __init__(self,session,part,existing,parent,*,draft=None):
         super().__init__(parent)
         self.setWindowTitle('Thermal subdivision')
-        self.setAttribute(QtCore.Qt.WA_DeleteOnClose)
         self.setObjectName('FCSTSubdivision')
+        self.draft=draft
         self.session,self.part=session,part
         self.model=session.store.snapshot() if session else None
         self.revision=self.model['revision'] if session else 0
@@ -188,20 +192,26 @@ class SubdivisionDialog(W.QDialog):
         self.editing=existing is not None
         r=self.base
         outer=W.QVBoxLayout(self)
-        tabs=W.QTabWidget()
-        outer.addWidget(tabs)
+        split=W.QSplitter(QtCore.Qt.Horizontal)
+        outer.addWidget(split,1)
+        self.tabs=tabs=Pages()
+        split.addWidget(tabs)
+        split.setChildrenCollapsible(False)
         main,physics=W.QWidget(),W.QWidget()
-        tabs.addTab(main,'Subdivision')
-        tabs.addTab(physics,'Material and loads')
-        form=W.QFormLayout(main)
-        props=W.QFormLayout(physics)
+        tabs.addTab(scroll_page(main),icon('Subdivision'),'Grid')
+        tabs.addTab(scroll_page(physics),icon('Add_material'),'Material')
+        form=form_column()
+        main.setLayout(form)
+        props=form_column()
+        physics.setLayout(props)
         def combo(label,values,initial):
             widget=W.QComboBox()
             widget.addItems(values)
             widget.setCurrentText(initial)
+            widget.setAccessibleName(label)
             form.addRow(label,widget)
             return widget
-        self.kind=combo('Object',list(fd.RANK) if r['source_hash'] else ['rod','plate','brick',*fd.AZIMUTH],r['kind'])
+        self.kind=combo('Object',list(fd.RANK) if existing or r['source_hash'] else ['rod','plate','brick',*fd.AZIMUTH],r['kind'])
         self.kind.setEnabled(not self.editing and not part)
         modes=['Manual','Lumped'] if fd.RANK[r['kind']] else ['Lumped']
         if part and part.Shape.Faces:
@@ -212,7 +222,7 @@ class SubdivisionDialog(W.QDialog):
         for i,axis in enumerate('XYZ'):
             line=W.QHBoxLayout()
             label=W.QLabel()
-            length=W.QDoubleSpinBox()
+            length=QuantityBox()
             length.setDecimals(10)
             length.setRange(0,1e9)
             length.setValue(r['lengths_m'][i] if i<len(r['lengths_m']) else .1)
@@ -221,50 +231,46 @@ class SubdivisionDialog(W.QDialog):
             count.setRange(1,fd.MAX_NODES)
             count.setSuffix(' nodes')
             count.setValue(int(r['counts'][i]) if i<len(r['counts']) else 2)
-            line.addWidget(label)
+            line.setSpacing(12)
             line.addWidget(length,1)
             line.addWidget(count)
-            form.addRow(line)
+            form.addRow(label,line)
             self.axes.append((label,length,count))
-        self.sweep=W.QDoubleSpinBox()
+        self.sweep=QuantityBox()
         self.sweep.setRange(.001,360)
         self.sweep.setDecimals(6)
         self.sweep.setValue(r.get('sweep_deg',360))
         form.addRow('Azimuth sweep (°)',self.sweep)
-        advanced=W.QWidget()
-        tabs.addTab(advanced,'Spacing and interfaces')
-        options=W.QFormLayout(advanced)
-        self.fields={}
-        for name,hint in [('spacing','[[0,0.25,1],null]'),
-                          ('numbering','{"submodel":"Panel","start":1,"order":[0,1]}'),
-                          ('interfaces','[{"mode":"share","side":"min","peer":"object UUID"}]'),
-                          ('incident','[{"source":"surface","face":"surface","bounds":[[0,1],[0,1]],"power_W":12}]')]:
-            field=W.QLineEdit()
-            field.setPlaceholderText(hint)
-            field.setToolTip(hint)
-            if r.get(name) and (name!='spacing' or any(r[name])):
-                field.setText(json.dumps(r[name],separators=(',',':')))
-            self.fields[name]=field
-            options.addRow(name.title()+' (JSON)',field)
-        options.addRow(W.QLabel('Use normalized cuts per axis, or null for uniform spacing.\n'
-                                'Numbering order lists axis indices, fastest first.'))
-        self.widths=W.QPlainTextEdit()
-        self.widths.setReadOnly(True)
-        self.widths.setMaximumHeight(100)
-        options.addRow('Cell widths',self.widths)
-        peers=W.QPlainTextEdit()
-        peers.setReadOnly(True)
-        peers.setPlainText('\n'.join(e['label']+'  '+e['id'] for e in (self.model or {}).get('entities',[])
-                                     if fd.is_grid(e) and e['id']!=r['object_id']))
-        options.addRow('Other objects',peers)
+        self.sweep_label = form.labelForField(self.sweep)
+        self.options=GridOptions(r)
+        self.widths=self.options.widths
+        tabs.addTab(scroll_page(self.options),icon('Settings'),'Spacing')
+        extras=W.QWidget()
+        extra=W.QVBoxLayout(extras)
+        peers=[(e['id'],e['label']+' '+str(i+1))
+               for i,e in enumerate(e for e in (self.model or {}).get('entities',[]) if fd.is_grid(e))
+               if e['id']!=r['object_id']]
+        if draft is not None:
+            peers=[(g['object_id'],g['kind'].title()+' '+str(i+1)) for i,g in enumerate(draft['grids'])
+                   if g['object_id']!=r['object_id']]
+        self.interfaces=Records('interface',lambda v:Interface(v,peers),r.get('interfaces',[]))
+        self.interfaces.add_button.setEnabled(bool(peers))
+        if not peers:
+            self.interfaces.add_button.setToolTip('Create a second grid before adding an interface.')
+        self.incident=Records('incident load',Patch,r.get('incident',[]))
+        extra.addWidget(self.interfaces)
+        extra.addWidget(self.incident)
+        extra.addStretch()
+        tabs.addTab(scroll_page(extras),icon('Bind'),'Links')
         self.preview=GridPreview()
-        self.preview.setMinimumSize(390,215)
-        form.addRow(self.preview)
+        self.preview.setMinimumSize(190,125)
+        split.addWidget(self.preview)
+        split.setSizes([570,410])
         self.values={}
         for key,label in [('density','Density (kg/m³)'),('specific_heat','Specific heat (J/kg/K)'),
                           ('conductivity','Conductivity (W/m/K)'),('temperature_K','Initial temperature (K)'),
                           ('power_W','Total uniform power (W)'),('left','X minimum (K)'),('right','X maximum (K)')]:
-            value=W.QDoubleSpinBox()
+            value=QuantityBox()
             value.setDecimals(8)
             value.setRange(-1e10 if key=='power_W' else 0,1e10)
             value.setValue(r.get(key,(r['ends_K'] or [300,400])[int(key=='right')]))
@@ -273,20 +279,23 @@ class SubdivisionDialog(W.QDialog):
         self.ends=W.QCheckBox('Prescribe temperatures at both X ends')
         self.ends.setChecked(bool(r['ends_K']))
         props.insertRow(5,self.ends)
+        origin_row=W.QHBoxLayout()
+        form.addRow('Origin (m)',origin_row)
         self.origin=[]
         for axis,x in zip('XYZ',r['origin_m']):
-            field=W.QDoubleSpinBox()
+            field=QuantityBox()
             field.setRange(-1e9,1e9)
             field.setDecimals(10)
             field.setValue(x)
             field.setReadOnly(bool(r['source_hash']))
-            props.addRow('Origin '+axis+' (m)',field)
+            field.setAccessibleName('Origin '+axis+' (m)')
+            origin_row.addWidget(W.QLabel(axis))
+            origin_row.addWidget(field,1)
             self.origin.append(field)
         self.status=W.QLabel()
         self.status.setWordWrap(True)
-        outer.addWidget(self.status)
         self.buttons=W.QDialogButtonBox(W.QDialogButtonBox.Ok|W.QDialogButtonBox.Cancel)
-        outer.addWidget(self.buttons)
+        self.footer(outer,self.status,self.buttons)
         self.ok=self.buttons.button(W.QDialogButtonBox.Ok)
         self.ok.setText('Apply')
         self.buttons.accepted.connect(self.commit)
@@ -295,8 +304,8 @@ class SubdivisionDialog(W.QDialog):
             w.valueChanged.connect(self.refresh)
         for w in (self.kind,self.mode,self.placement):
             w.currentIndexChanged.connect(self.refresh)
-        for field in self.fields.values():
-            field.textChanged.connect(self.refresh)
+        for section in (self.options,self.interfaces,self.incident):
+            section.changed.connect(self.refresh)
         self.ends.toggled.connect(self.refresh)
         self.refresh()
 
@@ -312,7 +321,8 @@ class SubdivisionDialog(W.QDialog):
                 'disk':['Inner radius (m) / R','Outer radius (m) / angle','Thickness (m)'],
                 'sphere':['Radius (m) / latitude','Thickness (m) / longitude'],
                 'cone':['Base radius (m) / angle','Slant (m) / slope','Thickness (m)']}[kind]
-        self.sweep.setEnabled(kind in fd.AZIMUTH)
+        self.sweep.setVisible(kind in fd.AZIMUTH)
+        self.sweep_label.setVisible(kind in fd.AZIMUTH)
         self.ends.setEnabled(manual and kind not in ('sphere','cone','cylinder_shell'))
         self.ends.setText('Prescribe both radii (inner, outer)' if kind in fd.AZIMUTH else 'Prescribe temperatures at both X ends')
         self.placement.setEnabled(manual)
@@ -324,6 +334,8 @@ class SubdivisionDialog(W.QDialog):
             count.setVisible(i<rank and manual)
             if active:
                 label.setText(labels[i])
+                length.setAccessibleName(labels[i])
+                count.setAccessibleName('XYZ'[i]+' physical nodes')
                 locked=bool(r['source_hash']) and (i<rank or i==0)
                 length.setReadOnly(locked)
                 lengths.append(r['lengths_m'][i] if locked else length.value())
@@ -340,7 +352,10 @@ class SubdivisionDialog(W.QDialog):
             r['origin_m']=[field.value() for field in self.origin]
         for key in fd.OPTIONS:
             r.pop(key,None)
-        values={k:loads(w.text().encode()) for k,w in self.fields.items() if w.text().strip()}
+        values=self.options.values(kind,counts,r['placement']=='edge',self.sweep.value())
+        for key,section in [('interfaces',self.interfaces),('incident',self.incident)]:
+            if section.rows:
+                values[key]=section.value()
         r['version']=1
         if values or kind in fd.AZIMUTH:
             r.update(version=2,spacing=[None]*rank,numbering=None,interfaces=[],incident=[],
@@ -354,13 +369,17 @@ class SubdivisionDialog(W.QDialog):
         self.preview.update()
         self.ok.setEnabled(False)
         automatic=self.mode.currentText()=='Automatic FEM'
+        self.ok.setText('Mesh settings' if automatic else 'Apply')
         try:
             r=self.request()
             if automatic:
                 self.status.setText('Continue to the existing Gmsh size and face settings.')
             else:
                 from .review import new_model
-                if self.session and self.session.assembly:
+                if self.draft is not None:
+                    fd.validate(r)
+                    view=fd.generate(r)[1]
+                elif self.session and self.session.assembly:
                     from fcst_app import assembly
                     doc=deepcopy(self.session.assembly)
                     if not self.editing:reject('use_assembly_editor')
@@ -388,11 +407,17 @@ class SubdivisionDialog(W.QDialog):
     def commit(self):
         from . import workbench
         try:
+            if self.draft is not None:
+                self.edited_recipe=self.request()
+                fd.validate(self.edited_recipe)
+                self.accept()
+                return
             if self.part and shape_signature(self.part.Shape)!=self.base['source_hash']:
                 reject('subdivision_source_changed')
             if self.mode.currentText()=='Automatic FEM':
                 from .cad_dialog import open_selected
-                open_selected(self.part)
+                open_selected(self.part, previous=self)
+                return
             else:
                 r=self.request()
                 session=self.session
@@ -422,6 +447,8 @@ class SubdivisionDialog(W.QDialog):
 def open_dialog(new=False):
     import FreeCADGui as Gui
     from .workbench import current
+    if editing():
+        return
     session=current()
     selected=[] if new else Gui.Selection.getSelection()
     if len(selected)>1:
@@ -437,6 +464,4 @@ def open_dialog(new=False):
         part=selected[0]
     if part and not hasattr(part,'Shape'):
         reject('select_one_cad_object')
-    dialog=SubdivisionDialog(session,part,existing,Gui.getMainWindow())
-    dialog.show()
-    return dialog
+    return present(SubdivisionDialog(session,part,existing,None),'Subdivision')

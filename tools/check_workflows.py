@@ -7,18 +7,38 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def validate_public_workflow(document):
+    assert document.get("permissions") == {"contents": "read"}, "Non-minimal default permissions"
+    assert set(document["on"]) <= {"push", "pull_request", "workflow_dispatch"}, "Unexpected privileged trigger"
+    assert document.get("jobs"), "No workflow jobs"
+    for job in document["jobs"].values():
+        assert "permissions" not in job, "Job overrides read-only permissions"
+        runner = job["runs-on"]
+        if runner == "${{ matrix.os }}":
+            matrix = job["strategy"]["matrix"]
+            runners = list(matrix.get("os", []))
+            # Includes may introduce an additional OS even with an explicit axis.
+            for row in matrix.get("include", []):
+                if "os" in row or "os" not in matrix:
+                    runners.append(row.get("os"))
+            assert runners and set(runners) == {"windows-2022"}, "Unexpected matrix runner"
+        else:
+            assert runner == "windows-2022", "Unexpected workflow runner"
+
+
 def validate():
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        document = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        assert document.get("permissions") == {"contents": "read"}, "Non-minimal default permissions"
+    workflows = {}
+    for path in sorted((ROOT / ".github/workflows").iterdir()):
+        if path.suffix not in {".yml", ".yaml"}:
+            continue
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        workflows[path.name] = document
+        validate_public_workflow(document)
         assert document["concurrency"] == {
             "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}, "Obsolete PR runs not cancelled safely"
         assert document["on"]["push"]["branches"] == ["main", "release/**"], "Duplicate branch/PR workflows"
-        assert set(document["on"]) <= {"push", "pull_request", "workflow_dispatch"}, "Unexpected privileged trigger"
-        assert document.get("jobs"), "No workflow jobs"
         for job in document["jobs"].values():
-            assert "self-hosted" not in str(job.get("runs-on")), "Privileged runner in public workflow"
             for step in job.get("steps", []):
                 if "run" in step:
                     assert isinstance(step["run"], str), "Run must be a scalar string"
@@ -33,7 +53,7 @@ def validate():
                     if step["uses"].startswith("actions/cache/save@"):
                         assert "success()" in step.get("if", "") and "steps.cache-clear.outcome == 'success'" in step["if"], "Cache save lacks exact-byte clearance"
                         assert index > 0 and steps[index-1].get("id") == "cache-clear" and "cache_downloads.py seal" in steps[index-1].get("run", ""), "Cache clearance must immediately precede upload"
-    workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+    workflow = workflows["ci.yml"]
     for job in workflow["jobs"].values():
         for step in job.get("steps", []):
             if step.get("uses", "").startswith("actions/checkout@"):
@@ -103,7 +123,7 @@ def validate():
     assert any('qualify --gate P0' in step.get('run','') for step in gate_steps), 'P0 aggregate absent'
     assert any('publication_preflight.py' in step.get('run','') and '--file .local/p0.json' in step['run'] for step in gate_steps), 'P0 aggregate lacks publication clearance'
     assert any('.local/p0.json' in step.get('with',{}).get('path','') for step in gate_steps if step.get('uses','').startswith('actions/upload-artifact@')), 'P0 aggregate report absent'
-    release = yaml.load((ROOT / ".github/workflows/release-qualification.yml").read_text(), Loader=yaml.BaseLoader)
+    release = workflows["release-qualification.yml"]
     candidate = release["jobs"]["candidate"]
     assert candidate["if"] == "github.event_name != 'push' || startsWith(github.ref, 'refs/heads/release/')"
     assert "permissions" not in candidate and candidate.get("timeout-minutes") == "25"
@@ -125,16 +145,6 @@ def validate():
     assert (upload["if"] == "success() && steps.clear.outcome == 'success'" and clear["id"] == "clear"
             and upload["with"]["path"].splitlines() == paths
             and clear["run"] == "python tools/publication_preflight.py" + "".join(" --file " + path for path in paths))
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        document = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-        for job in document["jobs"].values():
-            runner = job["runs-on"]
-            if "matrix.os" in runner:
-                matrix = job["strategy"]["matrix"]
-                runners = matrix.get("os") or [r["os"] for r in matrix.get("include", [])]
-                assert runners and set(runners) == {"windows-2022"}, "Deferred platform scheduled"
-            else:
-                assert runner == "windows-2022", "Deferred platform scheduled"
 
 
 if __name__ == "__main__":

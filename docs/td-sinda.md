@@ -787,8 +787,9 @@ python tools/run_td_reference.py --report .local/td-reference.json
 The reference driver fails with a bounded blocked report when no licensed host
 exists. A runner-local private profile can specify the host, authorization decision,
 reviewed sidecar hash, source-open policy hash and explicit source-output paths.
-It is never uploaded or inferred from imported model content. The existing private
-validation repository stays disabled; no privileged runner is added to public PRs.
+It is never uploaded or inferred from imported model content. Run the licensed
+reference driver only on an isolated local system with a reviewed build.
+Public workflows use synthetic inputs and cannot dispatch the licensed run.
 
 ## Unattended verification and publication privacy
 

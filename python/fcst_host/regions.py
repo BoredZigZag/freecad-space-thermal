@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """FreeCAD boundary for explicit shell groups, solid partitions and mixed projects."""
-import json
 import math
 import uuid
 
@@ -9,7 +8,10 @@ from fcst_app import assembly, subdivision as fd
 from fcst_app.persistence import encode, reject
 from fcst_contracts import loads
 from .controller import shape_signature
-from .subdivision import from_shape
+from .subdivision import from_shape, SubdivisionDialog
+from .forms import Pages, Records, choice, number
+from .icons import icon
+from .tasks import Editor, QuantityBox, editing, present, scroll_page
 
 
 def signature(shape):
@@ -120,11 +122,31 @@ def region_shapes(doc,files):
     return shapes
 
 
-class AssemblyDialog(W.QDialog):
+class PointWeight(W.QWidget):
+    def __init__(self, point, options):
+        super().__init__()
+        point=point or {}
+        row=W.QHBoxLayout(self)
+        row.setContentsMargins(0,0,0,0)
+        self.point=choice(options,point.get('point_id'))
+        self.weight=number(point.get('weight',''))
+        self.point.setAccessibleName('Mesh point')
+        self.weight.setAccessibleName('Weight')
+        row.addWidget(self.point,2)
+        row.addWidget(W.QLabel('Weight'))
+        row.addWidget(self.weight,1)
+
+    def value(self):
+        return dict(point_id=self.point.currentData(),weight=float(self.weight.text()))
+
+
+class AssemblyDialog(Editor):
+    preferred_size = (840, 560)
+
     def __init__(self,session,selection,parent=None):
         super().__init__(parent)
         self.setWindowTitle('Thermal regions and interfaces')
-        self.resize(760,620)
+        self.setObjectName('FCSTAssembly')
         self.session=session
         self.selection=selection
         self.model=session.store.snapshot()
@@ -136,16 +158,19 @@ class AssemblyDialog(W.QDialog):
         self.pending={}
         self.captures={}
         outer=W.QVBoxLayout(self)
-        self.tabs=W.QTabWidget()
-        outer.addWidget(self.tabs)
+        self.tabs=Pages()
+        outer.addWidget(self.tabs,1)
         page=W.QWidget()
-        self.tabs.addTab(page,'CAD coverage')
+        self.tabs.addTab(scroll_page(page),icon('Regions'),'CAD coverage')
         layout=W.QVBoxLayout(page)
-        layout.addWidget(W.QLabel('Select one source for shell faces, or a source followed by its solid partitions.'))
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         def button(title,action,row):
-            widget=W.QPushButton(title)
+            symbol = {'Capture faces':'Surface', 'Check solids':'Apply', 'Add link':'Bind',
+                      'Add lump':'Add_node', 'Add plate':'Add_face',
+                      'Edit grid…':'Edit', 'Remove grid':'Cancel', 'Remove link':'Cancel',
+                      'Update link':'Apply', 'Weight source points…':'Bind', 'Weight target points…':'Bind'}.get(title, 'Regions')
+            widget=W.QPushButton(icon(symbol), title)
             widget.clicked.connect(action)
             row.addWidget(widget)
         self.which=W.QComboBox()
@@ -157,49 +182,86 @@ class AssemblyDialog(W.QDialog):
         button('Capture faces',lambda:self.measure(True),bar)
         button('Check solids',lambda:self.measure(False),bar)
         self.table=W.QTableWidget(0,4)
+        self.table.setMinimumHeight(85)
         self.table.setHorizontalHeaderLabels(['Piece','SI measure','Group','Counts or blank'])
+        self.table.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
-        layout.addWidget(W.QLabel('Use the same group for a single lump. For one plate or brick, enter counts such as 4,3.'))
-        button('Build groups and review interfaces',self.group,layout)
+        build=W.QHBoxLayout()
+        layout.addLayout(build)
+        hint=W.QLabel('Share a group for one lump. Enter counts such as 4,3 for a plate.')
+        hint.setWordWrap(True)
+        build.addWidget(hint,1)
+        button('Build groups and review interfaces',self.group,build)
         page=W.QWidget()
-        self.tabs.addTab(page,'Assembly')
+        self.tabs.addTab(scroll_page(page),icon('Bind'),'Assembly')
         layout=W.QVBoxLayout(page)
-        self.ports=W.QPlainTextEdit()
-        self.ports.setReadOnly(True)
-        self.ports.setMaximumHeight(115)
-        layout.addWidget(self.ports)
+        layout.setSpacing(12)
+        layout.addWidget(W.QLabel('Thermal links'))
+        self.links=W.QTableWidget(0,3)
+        self.links.setHorizontalHeaderLabels(['From','To','Conductance (W/K)'])
+        self.links.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
+        self.links.setSelectionBehavior(W.QAbstractItemView.SelectRows)
+        self.links.setSelectionMode(W.QAbstractItemView.SingleSelection)
+        self.links.setEditTriggers(W.QAbstractItemView.NoEditTriggers)
+        self.links.currentCellChanged.connect(lambda row,*_:self.select_link(row) if row>=0 else None)
+        layout.addWidget(self.links,1)
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         self.left,self.right=W.QComboBox(),W.QComboBox()
-        self.coefficient=W.QDoubleSpinBox()
+        for field,name in ((self.left,'From port'),(self.right,'To port')):
+            field.setAccessibleName(name)
+            field.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            field.setMinimumContentsLength(10)
+        self.coefficient=QuantityBox()
         self.coefficient.setDecimals(6)
         self.coefficient.setRange(.000001,1e9)
         self.coefficient.setValue(1)
         self.coefficient.setSuffix(' W/K')
-        for field in (self.left,self.right,self.coefficient):
-            bar.addWidget(field)
+        for title,field in [('From',self.left),('To',self.right),('Conductance',self.coefficient)]:
+            bar.addWidget(W.QLabel(title))
+            bar.addWidget(field,1)
+        bar=W.QHBoxLayout()
+        layout.addLayout(bar)
         button('Add link',self.link,bar)
-        self.editor=W.QPlainTextEdit()
-        layout.addWidget(self.editor)
+        button('Update link',lambda:self.change_link(False),bar)
+        button('Remove link',lambda:self.change_link(True),bar)
+        if self.session.thermal_input:
+            bar=W.QHBoxLayout()
+            layout.addLayout(bar)
+            button('Weight source points…',lambda:self.weighted(self.left),bar)
+            button('Weight target points…',lambda:self.weighted(self.right),bar)
+        page=W.QWidget()
+        self.tabs.addTab(scroll_page(page),icon('Subdivision'),'Grids')
+        layout=W.QVBoxLayout(page)
+        self.grids=W.QTableWidget(0,3)
+        self.grids.setHorizontalHeaderLabels(['Component','Method','Node counts'])
+        self.grids.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
+        self.grids.setSelectionBehavior(W.QAbstractItemView.SelectRows)
+        self.grids.setSelectionMode(W.QAbstractItemView.SingleSelection)
+        self.grids.setEditTriggers(W.QAbstractItemView.NoEditTriggers)
+        self.grids.cellDoubleClicked.connect(lambda *_:self.edit_grid())
+        layout.addWidget(self.grids,1)
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         button('Add lump',lambda:self.add(fd.recipe('body',[.001],[],mode='lumped')),bar)
         button('Add plate',lambda:self.add(fd.recipe('plate',[1,1,.001],[4,3])),bar)
-        button('Refresh ports and preview',self.preview,bar)
+        button('Edit grid…',self.edit_grid,bar)
+        button('Remove grid',self.remove_grid,bar)
         self.status=W.QLabel()
         self.status.setWordWrap(True)
-        outer.addWidget(self.status)
         controls=W.QDialogButtonBox(W.QDialogButtonBox.Apply|W.QDialogButtonBox.Cancel)
+        self.footer(outer,self.status,controls)
         controls.rejected.connect(self.reject)
         self.commit_button=controls.button(W.QDialogButtonBox.Apply)
         self.commit_button.clicked.connect(self.commit)
-        outer.addWidget(controls)
         self.table.itemChanged.connect(lambda:self.commit_button.setEnabled(False))
-        self.editor.textChanged.connect(lambda:self.commit_button.setEnabled(False))
         self.write()
+        if not self.doc['grids'] and not self.doc['partitions']:
+            self.status.setText('Capture one shell or check a solid and its partitions.'
+                                if selection else 'Add a lump or plate to start an assembly.')
         if not selection:
-            self.tabs.setCurrentIndex(1)
+            self.tabs.setCurrentIndex(1 if self.doc['links'] else 2)
 
     def load_partition(self,index):
         self.live=False
@@ -244,7 +306,6 @@ class AssemblyDialog(W.QDialog):
         try:
             if not self.data:
                 reject('region_selection')
-            self.doc=loads(self.editor.toPlainText().encode())
             rows=[]
             for i in range(self.table.rowCount()):
                 text=self.table.item(i,3).text().strip()
@@ -273,46 +334,139 @@ class AssemblyDialog(W.QDialog):
             self.status.setText(str(error))
 
     def write(self):
-        self.editor.setPlainText(json.dumps(self.doc,indent=2))
+        self.grids.setRowCount(len(self.doc['grids']))
+        for i,r in enumerate(self.doc['grids']):
+            title=f"{i+1}  {r['kind'].replace('_',' ').title()}"
+            for col,text in enumerate((title,r['mode'].title(),' × '.join(str(int(n)) for n in r['counts']) or '1')):
+                self.grids.setItem(i,col,W.QTableWidgetItem(text))
         self.preview()
 
     def add(self,r):
-        try:
-            self.doc=loads(self.editor.toPlainText().encode())
-            self.doc['grids'].append(r)
+        self.doc['grids'].append(r)
+        self.write()
+        self.grids.selectRow(len(self.doc['grids'])-1)
+
+    def edit_grid(self):
+        row=self.grids.currentRow()
+        if row<0:
+            self.status.setText('Select a grid to edit.')
+            return
+        dialog=SubdivisionDialog(self.session,None,self.doc['grids'][row],self,draft=self.doc)
+        dialog.prepare('Subdivision',*dialog.preferred_size)
+        if dialog.exec()==W.QDialog.Accepted:
+            self.doc['grids'][row]=dialog.edited_recipe
             self.write()
-        except (ValueError,KeyError,TypeError,AttributeError) as error:
-            self.status.setText(str(error))
+        dialog.deleteLater()
+
+    def remove_grid(self):
+        row=self.grids.currentRow()
+        if row<0:
+            self.status.setText('Select a grid to remove.')
+            return
+        key=self.doc['grids'][row]['object_id']
+        if any(g['object_id']==key for p in self.doc['partitions'] for g in p['groups']):
+            self.status.setText('Edit this group on the CAD coverage page.')
+            return
+        if any(link[side].get('object_id')==key for link in self.doc['links'] for side in ('a','b')):
+            self.status.setText('Remove the links to this grid first.')
+            return
+        self.doc['grids'].pop(row)
+        self.write()
+
+    def weighted(self, field):
+        window=Editor(self)
+        window.setWindowTitle('Weighted FEM port')
+        box=W.QVBoxLayout(window)
+        box.addWidget(W.QLabel('Choose distinct mesh points with positive weights that sum to one.'))
+        options=[(p['id'],f"Point {i+1} · "+', '.join(f'{v:g}' for v in p['position'])+' m')
+                 for i,p in enumerate(self.session.thermal_input['spatial']['points'])]
+        rows=Records('point',lambda v:PointWeight(v,options),(field.currentData() or {}).get('points',[]))
+        box.addWidget(scroll_page(rows),1)
+        message=W.QLabel()
+        buttons=W.QDialogButtonBox(W.QDialogButtonBox.Ok | W.QDialogButtonBox.Cancel)
+        window.footer(box,message,buttons)
+        buttons.rejected.connect(window.reject)
+        def apply():
+            try:
+                spec=dict(points=rows.value())
+                assembly.port(spec,{},dict(options))
+            except ValueError:
+                message.setText('Check the points and weights. The total must be 1.')
+                return
+            field.addItem(f"Weighted port ({len(spec['points'])} points)",spec)
+            field.setCurrentIndex(field.count()-1)
+            window.accept()
+        buttons.accepted.connect(apply)
+        window.prepare('Bind',670,450)
+        window.exec()
+        window.deleteLater()
+
+    def link_value(self):
+        a,b=self.left.currentData(),self.right.currentData()
+        if not a or not b or a==b:
+            self.status.setText('Choose two different ports.')
+            return
+        return dict(a=a,b=b,conductance_W_K=self.coefficient.value())
 
     def link(self):
-        try:
-            self.doc=loads(self.editor.toPlainText().encode())
-            self.doc['links'].append(dict(a=self.left.currentData(),b=self.right.currentData(),
-                                          conductance_W_K=self.coefficient.value()))
+        value=self.link_value()
+        if value:
+            self.doc['links'].append(value)
             self.write()
-        except (ValueError,KeyError,TypeError,AttributeError) as error:
-            self.status.setText(str(error))
+
+    def select_link(self,row,*_):
+        link=self.doc['links'][row]
+        for field,key in ((self.left,'a'),(self.right,'b')):
+            field.setCurrentIndex(next((i for i in range(field.count()) if field.itemData(i)==link[key]),-1))
+        self.coefficient.setValue(link['conductance_W_K'])
+
+    def change_link(self,remove):
+        row=self.links.currentRow()
+        if row<0:
+            self.status.setText('Select a link first.')
+            return
+        if remove:
+            self.doc['links'].pop(row)
+        else:
+            value=self.link_value()
+            if not value:
+                return
+            self.doc['links'][row]=value
+        self.write()
 
     def preview(self):
         self.commit_button.setEnabled(False)
         try:
-            self.doc=loads(self.editor.toPlainText().encode())
             options=[]
             for i,r in enumerate(self.doc['grids']):
                 fd.validate(r)
                 ports=['lump'] if math.prod(r['counts'])==1 else []
-                if r['kind'] in ('rod','plate','brick'):
+                if r['kind'] in ('rod','plate','brick') and r['ends_K'] is None:
                     ports+=['min','max']
                 for port in ports:
                     options.append((f"{i+1} {r['kind']} {port}",dict(object_id=r['object_id'],port=port)))
             if self.session.thermal_input:
                 for i,p in enumerate(self.session.thermal_input['spatial']['points']):
                     options.append((f"FEM {i+1} {p['position']}",dict(points=[dict(point_id=p['id'],weight=1)])))
+            self.links.blockSignals(True)
+            self.links.setCurrentCell(-1,-1)
+            self.links.setRowCount(len(self.doc['links']))
+            for i,link in enumerate(self.doc['links']):
+                for col,key in enumerate(('a','b')):
+                    port=link[key]
+                    title=next((label for label,spec in options if spec==port),None)
+                    if title is None and 'points' in port:
+                        title=f"Weighted FEM port {i+1}{key}"
+                        options.append((title,port))
+                    self.links.setItem(i,col,W.QTableWidgetItem(title or 'Unassigned'))
+                self.links.setItem(i,2,W.QTableWidgetItem(str(link['conductance_W_K'])))
+            self.links.blockSignals(False)
             for field in (self.left,self.right):
                 field.clear()
                 for text,value in options:
                     field.addItem(text,value)
-            self.ports.setPlainText('\n'.join(text+'  '+json.dumps(val) for text,val in options))
+            if self.right.count()>1:
+                self.right.setCurrentIndex(1)
             view=assembly.preview(self.session.store,self.doc,self.revision,self.captures)
             self.status.setText(f"{view['regions']} CAD regions   {view['physical_nodes']} manual nodes   "
                                 f"{view['fem_nodes']} FEM nodes   {view['capacity_J_K']:.6g} J/K   {view['power_W']:.6g} W")
@@ -339,24 +493,27 @@ class AssemblyDialog(W.QDialog):
 
 def open_regions():
     import FreeCADGui as Gui
-    from .workbench import current
-    session=current()
+    from . import workbench
+    if editing():
+        return
+    session=workbench.current()
     selection=[s for s in Gui.Selection.getSelection() if hasattr(s,'Shape') and not hasattr(s,'FCSTEntityId')]
     new=session is None
     if new:
         from pathlib import Path
         import tempfile
         from .controller import Session
-        from .workbench import show
         session=Session.create(Path(tempfile.mkdtemp(prefix='fcst-assembly-')))
-        show(session)
-    dialog=AssemblyDialog(session,selection,Gui.getMainWindow())
+        workbench.show(session)
+    dialog=AssemblyDialog(session,selection)
     if new:
-        def cancel():
+        def cancel(result):
+            if result != W.QDialog.Rejected:
+                return
             import FreeCAD as App
-            if not session.closed and session.store.snapshot()['revision']==0:
+            if (not session.closed and session.doc.Name in workbench.SESSIONS
+                    and session.store.snapshot()['revision']==0):
                 session.close()
                 App.closeDocument(session.doc.Name)
-        dialog.rejected.connect(cancel)
-    dialog.show()
-    return dialog
+        dialog.finished.connect(cancel)
+    return present(dialog,'Regions')
