@@ -20,8 +20,34 @@ changing the embedded Python environment. Select **FCST Thermal** after starting
 the pinned host. The owned native worker is built separately by the ordinary
 Windows verification driver; select that executable on the first **Solve**.
 
-Use **New thermal model** and the **Create** menu to add submodels, nodes,
-materials/optics, conductors, loads, frames, environments, cases and controls.
+## Compact ribbon and lower panel
+
+Use **Project** for New, Open, Save, the analytic example, spatial model
+import, Undo and CAD reconciliation. Select a workflow to change the icon row.
+**More** lists less frequent commands for that workflow. The **FCST Thermal**
+menu provides the full named routes. Each command uses the same original
+vector symbol in both places.
+
+| Tab | Main actions | Also available under More |
+| --- | --- | --- |
+| Model | Primitive, Capture face, Subdivide, Regions | FEM mesh, CAD binding, submodel, node, face, facet and frame |
+| Properties | Material, Optics, Edit selection, Check mappings | CAD binding and material axes |
+| Analysis | Conductor, Heat load, Environment, Control | Surface normals, facet and region interfaces |
+| Cases & Solve | Cases, New case, Settings, Solve | Cancel and control |
+| Results | Contours, History, Heat flow, Open field | Heat flux vectors, surface normals and material axes |
+
+Select a thermal entity in the left browser or in the CAD view. The inspector
+shows its identity and mapping state. Use **Edit** or double-click to edit it.
+The lower panel shares one resizable area between assignments, the case
+manager, history and heat-flow budgets. Choose a task in its header.
+**Collapse** leaves the header visible. **Expand** restores the task,
+time and units. The active case, revision, solve progress and cancellation
+remain on the left. Selecting another case clears the previous solve display.
+
+This first implementation of the [workbench design](ui-design.md) retains
+standalone dialogs for entity edits, subdivision previews, region assembly,
+meshing and solver settings. In **Properties**, Material and Optics create
+definitions. Select an existing definition and choose Edit to change it.
 Editors expose quantities with units, entity references, enumerations and inert
 structured fields. The shared contract reader validates the complete proposed
 model; invalid edits remain in the dialog with a structured diagnostic.

@@ -10,6 +10,7 @@ from fcst_app.persistence import encode, reject
 from fcst_contracts import loads
 from .controller import shape_signature
 from .subdivision import from_shape
+from .icons import icon, decorate_buttons
 
 
 def signature(shape):
@@ -145,7 +146,10 @@ class AssemblyDialog(W.QDialog):
         bar=W.QHBoxLayout()
         layout.addLayout(bar)
         def button(title,action,row):
-            widget=W.QPushButton(title)
+            symbol = {'Capture faces':'Surface', 'Check solids':'Apply', 'Add link':'Bind',
+                      'Add lump':'Add_node', 'Add plate':'Add_face',
+                      'Refresh ports and preview':'Reconcile'}.get(title, 'Regions')
+            widget=W.QPushButton(icon(symbol), title)
             widget.clicked.connect(action)
             row.addWidget(widget)
         self.which=W.QComboBox()
@@ -191,6 +195,7 @@ class AssemblyDialog(W.QDialog):
         self.status.setWordWrap(True)
         outer.addWidget(self.status)
         controls=W.QDialogButtonBox(W.QDialogButtonBox.Apply|W.QDialogButtonBox.Cancel)
+        decorate_buttons(controls)
         controls.rejected.connect(self.reject)
         self.commit_button=controls.button(W.QDialogButtonBox.Apply)
         self.commit_button.clicked.connect(self.commit)

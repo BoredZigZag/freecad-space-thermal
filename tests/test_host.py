@@ -137,6 +137,16 @@ class HostTests(unittest.TestCase):
             with ProjectStore.create(folder/'reopen.db',package=Package.open(folder/'result.fcst')) as store:
                 self.assertEqual(review.query_result(store,result_id)['samples'],synthetic(model)['samples'])
 
+    def test_case_identity_uses_the_submitted_request(self):
+        with tempfile.TemporaryDirectory() as folder, ProjectStore.create(
+                Path(folder)/'state.db', review.example_model()) as store:
+            model = store.snapshot()
+            case = review.uid(23)
+            for request, expected in (({}, None), ({'case_id':case}, case),
+                                      ({'thermal_input':{'case_id':case}}, case)):
+                result_id = review.attach_result(store, synthetic(model), model, request, '0'*64)
+                self.assertEqual(review.query_result(store, result_id)['case_id'], expected)
+
     def test_candidate_gate_rejects_missing_duplicate_skipped_and_substituted_evidence(self):
         policy=json.loads((ROOT/'ci/host-acceptance.json').read_bytes())
         report=dict(candidate='a'*40,input_sha256={'owned.py':'b'*64},host_version=['1','1','4'],python_abi='cp311',

@@ -12,6 +12,17 @@ import FreeCADGui as Gui
 import Part
 
 folder=Path(os.environ['FCST_HOST_OUTPUT'])
+
+
+def rgb_planes(image):
+    """Compare every pixel in one RGBA8888 buffer, including high-DPI grabs."""
+    import numpy as np
+    rgba = image.convertToFormat(QtGui.QImage.Format_RGBA8888)
+    pixels = np.frombuffer(rgba.constBits(), dtype=np.uint8).reshape(rgba.height(), rgba.width(), 4)
+    # Own the returned bytes after the temporary QImage is destroyed.
+    return pixels[:, :, :3].copy().transpose(2, 0, 1)
+
+
 if 'FCST_HOST_RELEASE_RUNTIME' in os.environ:
     sys.dont_write_bytecode=True
     sys.path.insert(0,os.environ['FCST_HOST_RELEASE_RUNTIME'])
@@ -104,6 +115,31 @@ def main():
     Gui.Selection.clearSelection(); Gui.Selection.addSelection(session.objects[review.uid(4)])
     assert panel.selected==review.uid(4)
     passed('HOST-SELECTION')
+    from fcst_host.ribbon import AREAS
+    ribbon=workbench.RIBBON
+    window=Gui.getMainWindow()
+    assert window.dockWidgetArea(panel)==QtCore.Qt.LeftDockWidgetArea
+    assert window.dockWidgetArea(panel.lower)==QtCore.Qt.BottomDockWidgetArea
+    assert ribbon.isVisible() and ribbon.tabs.count()==5
+    assert set(ribbon.actions_by_id)==set(ribbon.commands)
+    for name,action in ribbon.actions_by_id.items():
+        assert action.text() and not action.icon().pixmap(20,20).isNull(),name
+        assert Path(ribbon.commands[name].GetResources()['Pixmap']).is_file()
+    camera=Gui.activeDocument().activeView().getCamera()
+    prior=session.store.snapshot()['revision'],session.case_id,panel.selected
+    for index,(title,_,primary,extra) in enumerate(AREAS):
+        ribbon.tabs.setCurrentIndex(index)
+        page=ribbon.pages.currentWidget()
+        assert ribbon.tabs.tabText(index).replace('&&','&')==title and index==ribbon.pages.currentIndex()
+        for command in primary:
+            button=page.findChild(QtWidgets.QToolButton,'FCSTPrimary_'+command)
+            assert button.accessibleName() and button.defaultAction()==ribbon.actions_by_id[command]
+        menu=page.findChild(QtWidgets.QToolButton,'FCSTMoreMenu').menu()
+        assert menu.actions()==[ribbon.actions_by_id[name] for name in extra]
+    assert prior==(session.store.snapshot()['revision'],session.case_id,panel.selected)
+    assert camera==Gui.activeDocument().activeView().getCamera()
+    ribbon.actions_by_id['Cases'].trigger()
+    assert panel.case_table.isVisible()
     QtTest.QTest.mouseClick(panel.run,QtCore.Qt.LeftButton)
     wait(lambda:session.job is not None and session.job.state not in ('queued','running'))
     assert session.job.state=='succeeded',session.job.state
@@ -113,6 +149,26 @@ def main():
     assert panel.progress.value()==1 and 'CURRENT' in panel.status.text()
     panel.time.setValue(10); panel.unit.setCurrentText('degC')
     assert panel.history.points==review.display(result,10,review.uid(4),'degC')['history']
+    ribbon.actions_by_id['Budget'].trigger()
+    assert panel.budget.isVisible()
+    panel.fold.click()
+    QtWidgets.QApplication.processEvents()
+    assert panel.pages.isHidden() and panel.fold.isVisible()
+    compact_height=panel.lower.height()
+    panel.fold.click()
+    QtWidgets.QApplication.processEvents()
+    assert panel.budget.isVisible() and panel.lower.height()>compact_height
+    assert panel.time.value()==10 and panel.unit.currentText()=='degC'
+    assert session.store.snapshot()['revision']==prior[0] and panel.selected==prior[2]
+    ribbon.actions_by_id['History'].trigger()
+    assert panel.history.isVisible()
+    panel.fold.click()
+    Gui.activateWorkbench('PartWorkbench')
+    assert ribbon.isHidden() and panel.isHidden() and panel.lower.isHidden()
+    Gui.activateWorkbench('FCSTWorkbench')
+    assert ribbon.isVisible() and panel.isVisible() and panel.lower.isVisible()
+    assert panel.pages.isHidden() and panel.time.value()==10
+    panel.fold.click()
     passed('HOST-SOLVE')
     session.save(folder/'solved.FCStd',folder/'solved.fcst')
     reopened=Session.open(folder/'solved.fcst',folder/'reopened')
@@ -121,12 +177,16 @@ def main():
     App.setActiveDocument(session.doc.Name)
     job=NativeJob(session,panel.worker); session.job=job
     job.changed.connect(panel.job_changed); panel.job_changed(job.state); job.start()
+    panel.fold.click()
+    assert panel.cancel.isVisible() and panel.cancel.isEnabled() and panel.progress.isVisible()
     cancellation_started=time.perf_counter()
     QtTest.QTest.mouseClick(panel.cancel,QtCore.Qt.LeftButton)
     cancellation_acknowledgement=time.perf_counter()-cancellation_started
     assert job.state=='cancelled'
     wait(lambda:job.process.state()==QtCore.QProcess.NotRunning)
     assert job.state=='cancelled'
+    panel.fold.click()
+    assert panel.history.isVisible()
     passed('HOST-CANCEL')
     race=NativeJob(session,panel.worker);session.job=race;race.start()
     changed=deepcopy(session.store.snapshot()['entities'][1]);changed['capacity']=dict(value=4,unit='J/K')
@@ -169,6 +229,9 @@ def main():
     # Build a reference model through workbench commands and editor controls only.
     Gui.runCommand('FCST_New')
     built=workbench.current(); built.panel.worker=panel.worker
+    assert panel.lower.isHidden() and built.panel.lower.isVisible()
+    assert workbench.RIBBON is ribbon
+    passed('HOST-COMPACT-RIBBON')
     def add(kind,changes=None):
         Gui.runCommand('FCST_Add_'+kind)
         dialogs=[w for w in built.panel.findChildren(EntityEditor) if w.isVisible()]
@@ -284,12 +347,10 @@ def main():
     field_view.show('temperature');Gui.Selection.clearSelection();Gui.activeDocument().activeView().viewAxonometric();Gui.activeDocument().activeView().fitAll();Gui.updateGui()
     mark('spatial_capture')
     Gui.activeDocument().activeView().saveImage(str(folder/'contour.png'),900,650,'Current')
-    contour=QtGui.QImage(str(folder/'contour.png'));blue=teal=0
-    for x in range(contour.width()):
-        for y in range(contour.height()):
-            c=contour.pixelColor(x,y)
-            if c.blue()>c.red()*1.2 and c.blue()>70:blue+=1
-            if c.green()>c.red()*1.2 and c.green()>70:teal+=1
+    contour=QtGui.QImage(str(folder/'contour.png'))
+    red,green,blue_channel=rgb_planes(contour)
+    blue=((blue_channel > red*1.2) & (blue_channel > 70)).sum()
+    teal=((green > red*1.2) & (green > 70)).sum()
     assert blue>100 and teal>100,'native_contour_not_coloured'
     field_session.save(folder/'spatial.FCStd',folder/'spatial.fcst')
     mark('multi_document')
@@ -354,11 +415,8 @@ def main():
     QtWidgets.QApplication.processEvents(); QtTest.QTest.qWait(100)
     image=panel.history.grab().toImage()
     assert image.width()>=300 and image.height()>=100
-    coloured=0
-    for x in range(image.width()):
-        for y in range(image.height()):
-            c=image.pixelColor(x,y)
-            if c.green()>130 and c.blue()>100 and c.red()<120: coloured+=1
+    red,green,blue_channel=rgb_planes(image)
+    coloured=((green > 130) & (blue_channel > 100) & (red < 120)).sum()
     assert coloured>=40
     panel.grab().save(str(folder/'review.png'))
     Gui.activeDocument().activeView().saveImage(str(folder/'network.png'),900,650,'Current')

@@ -12,6 +12,7 @@ from fcst_app import subdivision as fd
 from fcst_app.persistence import reject
 from fcst_contracts import loads
 from .controller import Session, shape_signature
+from .icons import decorate_buttons
 
 
 def from_shape(shape):
@@ -286,6 +287,7 @@ class SubdivisionDialog(W.QDialog):
         self.status.setWordWrap(True)
         outer.addWidget(self.status)
         self.buttons=W.QDialogButtonBox(W.QDialogButtonBox.Ok|W.QDialogButtonBox.Cancel)
+        decorate_buttons(self.buttons)
         outer.addWidget(self.buttons)
         self.ok=self.buttons.button(W.QDialogButtonBox.Ok)
         self.ok.setText('Apply')

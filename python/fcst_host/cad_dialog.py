@@ -14,6 +14,7 @@ def open_selected(part=None):
     from .cad_mesher import CadMesher
     from .controller import Session
     from .widgets import diagnostic
+    from .icons import decorate_buttons
     from .workbench import show
     from fcst_app.cad_mesh import prepare
     selected=Gui.Selection.getSelection() if part is None else [part]
@@ -36,6 +37,7 @@ def open_selected(part=None):
     layout.addRow('Face conditions and contacts (JSON)',conditions)
     status=QtWidgets.QLabel('Unassigned exterior faces are adiabatic.');layout.addRow(status)
     buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok|QtWidgets.QDialogButtonBox.Cancel);layout.addRow(buttons)
+    decorate_buttons(buttons)
     dialog.job=None
     def cancel():
         if dialog.job:dialog.job.cancel()

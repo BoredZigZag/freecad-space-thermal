@@ -57,6 +57,15 @@ def check(folder, wait, rejects, worker):
         contour_error = max(contour_error, *(abs(a-b) for a,b in zip(obj.ViewObject.ShapeColor, target)))
     assert contour_error <= criteria['contour_rgb_error']
     assert 'radiation in W' in panel.budget.toPlainText()
+    # A change of case must not relabel the previous case's contours or history.
+    assert result['case_id'] == CASE
+    panel.cases.setCurrentIndex(0)
+    assert session.result is None and not panel.history.points and not panel.time.isEnabled()
+    rejects(lambda: session.load_result(result_id), 'result_case_mismatch')
+    panel.cases.setCurrentIndex(panel.cases.findData(CASE))
+    session.load_result(result_id)
+    panel.refresh()
+    assert panel.time.isEnabled()
 
     load = deepcopy(next(e for e in session.store.snapshot()['entities'] if e['id'] == LOAD))
     editor = EntityEditor(session, load, panel)

@@ -1080,6 +1080,19 @@ promise is made. WP-10 owns the paired source radiation comparisons for v2.
 
 ### Step 13 — WP-13: build the FreeCAD host and model-review interface
 
+**UI follow-up for WP-13 and later workbench features.** Apply the
+[compact ribbon design](../docs/ui-design.md) to the Section 8 workflows.
+First route current actions through the five tabs and their menus using
+shared command IDs, icons and accessible names. Use one collapsible lower
+panel per active project for wide tasks, with an always reachable header.
+Keep progress and cancellation available when collapsed. Preserve project commands,
+selection, camera, case, validity and job controls during migration. Then
+integrate each additional workflow with its owning work package. Run the
+[workbench acceptance checks](../docs/ui-design.md#automated-acceptance-for-implementation)
+in the unattended installed-host harness in Debug and Release. Record new
+evidence separately from the original WP-13 baseline. Migrate wide editors
+incrementally while retaining their validation, preview and Undo contracts.
+
 The [host implementation](../docs/freecad-workbench.md) supplies the installed
 workbench, schema-derived editors, canonical transactions and inverse Undo,
 signed CAD capture/review links, asynchronous native steady/transient execution,

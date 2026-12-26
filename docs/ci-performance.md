@@ -1,5 +1,30 @@
 # CI execution and public download caches
 
+## Compact ribbon and lower panel
+
+The [passing pre-change run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51852881393)
+used warm caches. The job span was 639 s from first start through the gate.
+Unit tests (115 s), Debug (498 s) and the gate (21 s) formed the critical
+path with scheduling gaps. Embree (515 s) and Release (385 s) overlapped it.
+Configured drivers took 439.485 s and 325.062 s. Debug radiation remained
+largest at 226.421 s, followed by spatial discretization at 202.578 s.
+Host acceptance took 173.329 s in Debug and led Release at 169.719 s.
+The host warnings merit attention in both builds. The 60 and 61 processes
+used 170.391 s and 170.625 s of CPU time respectively.
+
+The wide plot increases pixel count. The hypothesis was that avoiding a Qt
+call per pixel could offset the larger render check. Three alternating pairs
+in one warm pinned Windows GUI process used the same synthetic contour and
+chart, the same predicates and every pixel. Scalar scans took 1.3238, 1.2443
+and 1.2107 s. RGBA buffer scans took 0.0158, 0.0119 and 0.0128 s. All six
+found 36,845 blue and 41,487 teal contour pixels and 4,667 chart pixels.
+The retained check uses the host's NumPy. These are local scan timings only.
+The initial whole-host comparison was discarded because the source set
+changed before the supervisor verified its receipt. No end-to-end speedup
+is inferred. Radiation, spatial workloads, parallelism, thresholds, baseline
+and both configurations are unchanged. The new UI checks share each existing
+installed-host process.
+
 ## WP-19 release candidate
 
 The passing main Foundation run took 629 seconds from first job start to gate

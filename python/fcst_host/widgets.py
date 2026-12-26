@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from fcst_contracts import BUNDLE, ContractError, loads
 from fcst_app.persistence import PersistenceError, encode, reject
 from . import review
+from .icons import icon, decorate_buttons
 
 
 def diagnostic(error):
@@ -74,6 +75,7 @@ class EntityEditor(QtWidgets.QDialog):
         layout.addWidget(self.error)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
         buttons.setObjectName('FCSTEditorButtons'); buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject)
+        decorate_buttons(buttons)
         layout.addWidget(buttons)
 
     def value(self):
@@ -119,10 +121,13 @@ class SettingsEditor(QtWidgets.QDialog):
         self.error = QtWidgets.QLabel(); form.addRow(self.error)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Save | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.commit); buttons.rejected.connect(self.reject); form.addRow(buttons)
+        decorate_buttons(buttons)
 
     def commit(self):
         try:
             self.session.options = review.settings({k: w.currentText() if k=='mode' else float(w.text()) for k,w in self.fields.items()})
+            if self.session.panel:
+                self.session.panel.refresh()
             self.accept()
         except ValueError as e:
             self.error.setText(diagnostic(e))
@@ -130,7 +135,8 @@ class SettingsEditor(QtWidgets.QDialog):
 
 class History(QtWidgets.QWidget):
     def __init__(self):
-        super().__init__(); self.setObjectName('FCSTHistory'); self.setMinimumHeight(165)
+        super().__init__(); self.setObjectName('FCSTHistory'); self.setMinimumHeight(125)
+        self.sample = 0
         self.points, self.unit = [], 'K'
 
     def paintEvent(self, event):
@@ -140,15 +146,21 @@ class History(QtWidgets.QWidget):
         if not self.points:
             p.drawText(16,65,'Select a current result and thermal node.'); return
         xs, ys = zip(*self.points); lo, hi = min(ys), max(ys)
+        start, end = min(xs), max(xs)
         p.drawText(12,48,format(hi,'.5g')); p.drawText(12,self.height()-26,format(lo,'.5g'))
         p.drawText(self.width()-95,self.height()-8,format(max(xs),'.4g')+' s')
         path = QtGui.QPainterPath()
         for i, (x,y) in enumerate(self.points):
-            point = QtCore.QPointF(65+(self.width()-85)*(x-min(xs))/(max(xs)-min(xs) or 1),
+            point = QtCore.QPointF(65+(self.width()-85)*(x-start)/(end-start or 1),
                 self.height()-32-(self.height()-90)*(y-lo)/(hi-lo or 1))
+            if i == min(self.sample, len(xs)-1): probe = point
             if i: path.lineTo(point)
             else: path.moveTo(point)
         p.setPen(QtGui.QPen(QtGui.QColor('#42c6bb'),2.5)); p.drawPath(path)
+        p.setPen(QtGui.QPen(QtGui.QColor('#b0d5ec'), 1, QtCore.Qt.DashLine))
+        p.drawLine(QtCore.QPointF(probe.x(), 32), QtCore.QPointF(probe.x(), self.height()-24))
+        p.setBrush(QtGui.QColor('#42c6bb'))
+        p.drawEllipse(probe, 4, 4)
 
 
 class NativeJob(QtCore.QObject):
@@ -242,63 +254,205 @@ class NativeJob(QtCore.QObject):
 
 class ReviewPanel(QtWidgets.QDockWidget):
     def __init__(self, session, parent=None):
-        super().__init__('FCST • Thermal Review',parent)
-        self.setObjectName('FCSTReviewDock'); self.session=session; self.selected=None
-        self.setMinimumWidth(390);self.selecting=False
-        body=QtWidgets.QWidget(); self.setWidget(body); layout=QtWidgets.QVBoxLayout(body)
-        heading=QtWidgets.QLabel('FCST  /  THERMAL REVIEW'); heading.setStyleSheet('font-size:17px;font-weight:600;color:#46b9aa;padding:8px')
-        layout.addWidget(heading)
-        self.status=QtWidgets.QLabel('Model ready • no current result'); self.status.setObjectName('FCSTValidity'); self.status.setWordWrap(True)
-        layout.addWidget(self.status)
-        toolbar=QtWidgets.QHBoxLayout()
-        for title, name, callback in [('Edit','FCSTEdit',self.edit_selected),('Undo','FCSTUndo',self.undo),('Settings','FCSTSettings',self.edit_settings)]:
-            button=QtWidgets.QPushButton(title); button.setObjectName(name); button.clicked.connect(callback); toolbar.addWidget(button)
-        layout.addLayout(toolbar)
-        self.tree=QtWidgets.QTreeWidget(); self.tree.setObjectName('FCSTEntityTree')
-        self.tree.setHeaderLabels(['Model / entity','Identity']); self.tree.setMinimumHeight(130)
-        self.tree.itemSelectionChanged.connect(self.selection_changed); self.tree.itemDoubleClicked.connect(lambda *_: self.edit_selected())
-        layout.addWidget(self.tree,2)
-        self.assignments=QtWidgets.QTableWidget(0,3); self.assignments.setObjectName('FCSTAssignments')
-        self.assignments.setHorizontalHeaderLabels(['Entity','Mapping','State']); self.assignments.setMaximumHeight(115)
-        self.assignments.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.assignments.cellClicked.connect(lambda row,col:self.select_entity(self.assignments.item(row,0).data(QtCore.Qt.UserRole)))
-        layout.addWidget(self.assignments)
-        self.overlay_mode=QtWidgets.QComboBox(); self.overlay_mode.setObjectName('FCSTOverlay')
-        for title,key in [('Temperature contour','temperature'),('Heat flux vectors','heat_flux'),('Surface normals','normals'),('Material axes','material_axes')]:self.overlay_mode.addItem(title,key)
-        self.overlay_mode.currentIndexChanged.connect(self.render_spatial)
-        layout.addWidget(self.overlay_mode)
-        self.field_vertex=QtWidgets.QComboBox();self.field_vertex.setObjectName('FCSTFieldVertex')
-        self.field_vertex.currentIndexChanged.connect(self.render_spatial);layout.addWidget(self.field_vertex)
-        self.cases=QtWidgets.QComboBox(); self.cases.setObjectName('FCSTCase'); self.cases.currentIndexChanged.connect(self.case_changed)
+        super().__init__('FCST • Model browser', parent)
+        self.setObjectName('FCSTReviewDock')
+        self.session, self.selected, self.selecting = session, None, False
+        self.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable)
+        self.setMinimumWidth(245)
+        body = QtWidgets.QWidget()
+        self.setWidget(body)
+        layout = QtWidgets.QVBoxLayout(body)
+        layout.setContentsMargins(6, 5, 6, 5)
+        self.tree = QtWidgets.QTreeWidget()
+        self.tree.setObjectName('FCSTEntityTree')
+        self.tree.setHeaderLabels(['Thermal model', 'Identity'])
+        self.tree.setMinimumHeight(100)
+        self.tree.setAlternatingRowColors(True)
+        self.tree.itemSelectionChanged.connect(self.selection_changed)
+        self.tree.itemDoubleClicked.connect(lambda *_: self.edit_selected())
+        layout.addWidget(self.tree, 1)
+        self.inspector = QtWidgets.QLabel()
+        self.inspector.setObjectName('FCSTInspector')
+        self.inspector.setTextFormat(QtCore.Qt.PlainText)
+        self.inspector.setWordWrap(True)
+        self.inspector.setStyleSheet('border-left: 3px solid #239b99; padding: 5px')
+        layout.addWidget(self.inspector)
+        row = QtWidgets.QHBoxLayout()
+        self.edit = self.button('Edit', 'Edit', self.edit_selected)
+        row.addWidget(self.edit)
+        row.addWidget(self.button('Undo', 'Undo', self.undo))
+        layout.addLayout(row)
+        self.revision = QtWidgets.QLabel()
+        layout.addWidget(self.revision)
+        self.cases = QtWidgets.QComboBox()
+        self.cases.setObjectName('FCSTCase')
+        self.cases.setAccessibleName('Active thermal case')
+        self.cases.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cases.currentIndexChanged.connect(self.case_changed)
         layout.addWidget(self.cases)
-        row=QtWidgets.QHBoxLayout()
-        self.run=QtWidgets.QPushButton('Solve'); self.run.setObjectName('FCSTSolve'); self.run.clicked.connect(self.solve)
-        self.cancel=QtWidgets.QPushButton('Cancel'); self.cancel.setObjectName('FCSTCancel'); self.cancel.clicked.connect(self.cancel_job)
-        row.addWidget(self.run); row.addWidget(self.cancel); layout.addLayout(row)
-        self.progress=QtWidgets.QProgressBar(); self.progress.setObjectName('FCSTJobProgress'); self.progress.setRange(0,1); self.progress.setValue(0)
+        row = QtWidgets.QHBoxLayout()
+        self.run = self.button('Solve', 'Solve', self.solve)
+        self.cancel = self.button('Cancel', 'Cancel', self.cancel_job)
+        row.addWidget(self.run)
+        row.addWidget(self.cancel)
+        layout.addLayout(row)
+        self.progress = QtWidgets.QProgressBar()
+        self.progress.setObjectName('FCSTJobProgress')
         layout.addWidget(self.progress)
-        row=QtWidgets.QHBoxLayout()
-        self.unit=QtWidgets.QComboBox(); self.unit.setObjectName('FCSTDisplayUnit'); self.unit.addItems(['K','degC']); self.unit.currentTextChanged.connect(self.render)
-        self.time=QtWidgets.QSlider(QtCore.Qt.Horizontal); self.time.setObjectName('FCSTResultTime'); self.time.setRange(0,0); self.time.valueChanged.connect(self.render)
-        row.addWidget(self.unit); row.addWidget(self.time,1); layout.addLayout(row)
-        self.legend=QtWidgets.QLabel('Temperature / no current data'); self.legend.setObjectName('FCSTContourLegend')
-        self.legend.setStyleSheet('padding:7px;color:white;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #243880,stop:0.5 #19a6a3,stop:1 #facc38)')
-        layout.addWidget(self.legend)
-        self.history=History(); layout.addWidget(self.history,1)
-        self.budget=QtWidgets.QPlainTextEdit(); self.budget.setReadOnly(True); self.budget.setObjectName('FCSTEnergyBudget'); self.budget.setMaximumHeight(165)
-        layout.addWidget(self.budget)
+        self.status = QtWidgets.QLabel()
+        self.status.setObjectName('FCSTValidity')
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.build_lower_panel(parent)
         self.worker=None; session.on_change=self.refresh; session.panel=self
         self.refresh()
+
+    @staticmethod
+    def button(name, title, callback):
+        button = QtWidgets.QPushButton(icon(name), title)
+        button.setObjectName('FCST'+name)
+        button.clicked.connect(callback)
+        return button
+
+    def build_lower_panel(self, window):
+        self.lower = QtWidgets.QDockWidget('FCST • Tasks', window)
+        self.lower.setObjectName('FCSTLowerDock')
+        self.lower.setFeatures(QtWidgets.QDockWidget.NoDockWidgetFeatures)
+        self.lower.setAllowedAreas(QtCore.Qt.BottomDockWidgetArea)
+        header = QtWidgets.QWidget()
+        line = QtWidgets.QHBoxLayout(header)
+        line.setContentsMargins(6, 2, 6, 2)
+        self.task = QtWidgets.QComboBox()
+        self.task.setObjectName('FCSTTask')
+        self.task.setAccessibleName('Lower panel task')
+        line.addWidget(self.task)
+        line.addStretch()
+        self.fold = self.button('Collapse', 'Collapse', self.toggle_lower)
+        line.addWidget(self.fold)
+        self.lower.setTitleBarWidget(header)
+        self.expanded_height = 210
+        self.pages = QtWidgets.QStackedWidget()
+        self.lower.setWidget(self.pages)
+        self.assignments = QtWidgets.QTableWidget(0, 3)
+        self.assignments.setObjectName('FCSTAssignments')
+        self.assignments.setHorizontalHeaderLabels(['Entity', 'Mapping', 'State'])
+        self.assignments.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.assignments.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.assignments.cellClicked.connect(
+            lambda row, col: self.select_entity(self.assignments.item(row, 0).data(QtCore.Qt.UserRole)))
+        self.case_table = QtWidgets.QTableWidget(0, 3)
+        self.case_table.setObjectName('FCSTCaseManager')
+        self.case_table.setHorizontalHeaderLabels(['Case', 'Mode', 'Identity'])
+        self.case_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.case_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.case_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.case_table.currentCellChanged.connect(
+            lambda row, *_: self.cases.setCurrentIndex(row) if row >= 0 else None)
+        self.history = History()
+        self.budget = QtWidgets.QPlainTextEdit()
+        self.budget.setReadOnly(True)
+        self.budget.setObjectName('FCSTEnergyBudget')
+        self.result_page = QtWidgets.QWidget()
+        result = QtWidgets.QVBoxLayout(self.result_page)
+        result.setContentsMargins(6, 2, 6, 4)
+        self.results = QtWidgets.QStackedWidget()
+        self.results.addWidget(self.history)
+        self.results.addWidget(self.budget)
+        result.addWidget(self.results)
+        self.overlay_mode = QtWidgets.QComboBox()
+        self.overlay_mode.setObjectName('FCSTOverlay')
+        for name, title, key in [('Contours','Temperature contour','temperature'),
+                                 ('Flux','Heat flux vectors','heat_flux'),
+                                 ('Normals','Surface normals','normals'), ('Axes','Material axes','material_axes')]:
+            self.overlay_mode.addItem(icon(name), title, key)
+        self.overlay_mode.currentIndexChanged.connect(self.render_spatial)
+        self.field_vertex = QtWidgets.QComboBox()
+        self.field_vertex.setObjectName('FCSTFieldVertex')
+        self.field_vertex.setAccessibleName('Field vertex')
+        self.field_vertex.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.field_vertex.currentIndexChanged.connect(self.render_spatial)
+        self.unit = QtWidgets.QComboBox()
+        self.unit.setObjectName('FCSTDisplayUnit')
+        self.unit.setAccessibleName('Temperature unit')
+        self.unit.addItems(['K','degC'])
+        self.unit.currentTextChanged.connect(self.render)
+        self.time = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self.time.setObjectName('FCSTResultTime')
+        self.time.setAccessibleName('Result sample')
+        self.time.setRange(0, 0)
+        self.time.valueChanged.connect(self.render)
+        self.legend = QtWidgets.QLabel('Temperature / no current data')
+        self.legend.setObjectName('FCSTContourLegend')
+        self.legend.setStyleSheet('padding: 4px; border-bottom: 5px solid '
+            'qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #243880,stop:0.5 #19a6a3,stop:1 #facc38)')
+        controls = QtWidgets.QHBoxLayout()
+        for widget in (self.overlay_mode, self.field_vertex, self.unit, self.time, self.legend):
+            controls.addWidget(widget, 1 if widget is self.time else 0)
+        result.addLayout(controls)
+        for page in (self.assignments, self.case_table, self.result_page):
+            self.pages.addWidget(page)
+        for name, label in [('Assignments','Assignments'), ('Cases','Case manager'),
+                            ('History','History'), ('Budget','Heat flow and balance')]:
+            self.task.addItem(icon(name), label, name)
+        self.task.currentIndexChanged.connect(self.switch_page)
+        self.task.setCurrentIndex(2 if self.session.result or self.session.spatial_view else 0)
+        self.switch_page(self.task.currentIndex())
+
+    def show_project(self, visible):
+        self.setVisible(visible)
+        self.lower.setVisible(visible)
+
+    def toggle_lower(self):
+        collapse = not self.pages.isHidden()
+        if collapse:
+            self.expanded_height = self.lower.height()
+        self.pages.setHidden(collapse)
+        self.fold.setIcon(icon('Expand' if collapse else 'Collapse'))
+        self.fold.setText('Expand' if collapse else 'Collapse')
+        self.lower.setMaximumHeight(self.lower.titleBarWidget().sizeHint().height()+4
+                                    if collapse else 16777215)
+        if not collapse:
+            self.parentWidget().resizeDocks([self.lower], [self.expanded_height], QtCore.Qt.Vertical)
+
+    def switch_page(self, index):
+        self.pages.setCurrentIndex(min(index, 2))
+        if index >= 2:
+            self.results.setCurrentIndex(index-2)
+        if self.pages.isHidden():
+            self.toggle_lower()
+
+    def open_task(self, name):
+        overlay = {'Contours':'temperature', 'Flux':'heat_flux', 'Normals':'normals', 'Axes':'material_axes'}
+        if name in overlay:
+            self.overlay_mode.setCurrentIndex(self.overlay_mode.findData(overlay[name]))
+            name = 'History' if name in ('Contours','Flux') else 'Budget'
+        self.task.setCurrentIndex(self.task.findData(name))
+        if self.pages.isHidden():
+            self.toggle_lower()
+        self.lower.raise_()
+
+    def inspect_selection(self):
+        from .workbench import RIBBON
+        obj = self.session.objects.get(self.selected)
+        self.edit.setEnabled(obj is not None)
+        self.inspector.setText(f'{obj.FCSTKind.title()} • {obj.Label}\n{obj.FCSTAttachmentState}'
+                               if obj else 'Select an entity or CAD face')
+        if RIBBON is not None:
+            RIBBON.sync()
 
     def refresh(self):
         if self.session.closed: return
         running=self.session.job is not None and self.session.job.state in ('queued','running')
         self.progress.setVisible(running); self.cancel.setEnabled(running)
         self.tree.blockSignals(True); self.cases.blockSignals(True)
-        self.tree.clear(); self.cases.clear(); self.cases.addItem('Network • transient',None)
+        model = self.session.store.snapshot()
+        self.revision.setText('FCST native • Revision '+str(int(model['revision'])))
+        self.tree.clear(); self.cases.clear(); self.cases.addItem('Network • '+self.session.options['mode'],None)
+        modes = [self.session.options['mode']]
+        if self.selected not in self.session.objects: self.selected = None
         self.assignments.setRowCount(0)
         groups={}
-        for entity in self.session.store.snapshot()['entities']:
+        for entity in model['entities']:
             kind=entity['kind']
             if kind not in groups:
                 groups[kind]=QtWidgets.QTreeWidgetItem(self.tree,[kind.title()+'s',''])
@@ -312,18 +466,28 @@ class ReviewPanel(QtWidgets.QDockWidget):
                 if 'invalid' in state or state=='unassigned':cell.setForeground(QtGui.QColor('#d0953b'))
                 self.assignments.setItem(row,col,cell)
             if entity['id']==self.selected: item.setSelected(True)
-            if kind=='case': self.cases.addItem(entity.get('label') or entity['id'],entity['id'])
+            if kind=='case':
+                self.cases.addItem(entity.get('label') or entity['id'],entity['id'])
+                modes.append(entity['mode'])
+        self.case_table.setRowCount(len(modes))
+        for row, mode in enumerate(modes):
+            for col, text in enumerate((self.cases.itemText(row), mode, self.cases.itemData(row) or 'Default')):
+                self.case_table.setItem(row, col, QtWidgets.QTableWidgetItem(text))
         index=self.cases.findData(self.session.case_id); self.cases.setCurrentIndex(max(0,index))
+        self.case_table.setCurrentCell(self.cases.currentIndex(), 0)
         self.tree.expandAll(); self.tree.resizeColumnToContents(0)
         self.tree.blockSignals(False); self.cases.blockSignals(False)
         spatial=self.session.spatial_view
+        self.overlay_mode.setVisible(spatial is not None)
+        self.inspect_selection()
         self.field_vertex.setVisible(spatial is not None)
         if spatial is not None:
             self.field_vertex.blockSignals(True)
             previous=self.field_vertex.currentText();self.field_vertex.clear();self.field_vertex.addItems(spatial.value['vertex_ids'])
             index=self.field_vertex.findText(previous);self.field_vertex.setCurrentIndex(max(0,index));self.field_vertex.blockSignals(False)
         if self.session.result is None and spatial is None:
-            self.status.setText('Model edited / host dirty • result unavailable or stale')
+            self.status.setText('Model edited / host dirty • result unavailable or stale'
+                                if self.session.diverged or self.session.result_id else 'Ready • no current result')
             self.history.points=[]; self.history.update(); self.budget.clear()
             self.legend.setText('Temperature / no current data'); self.time.setEnabled(False)
         elif self.session.result is not None:
@@ -333,6 +497,12 @@ class ReviewPanel(QtWidgets.QDockWidget):
 
     def case_changed(self, index):
         self.session.case_id=self.cases.itemData(index)
+        if self.case_table.currentRow() != index:
+            self.case_table.setCurrentCell(index, 0)
+        if self.session.result is not None and self.session.result['case_id'] != self.session.case_id:
+            self.session.clear_display()
+            self.refresh()
+            self.status.setText('Case changed • solve to view current results')
 
     def selection_changed(self):
         import FreeCADGui as Gui
@@ -348,6 +518,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
                     target,names=obj.FCSTAttachment
                     Gui.Selection.addSelection(target,names[0])
         finally:self.selecting=False
+        self.inspect_selection()
         self.render()
 
     def select_entity(self, entity_id):
@@ -386,12 +557,19 @@ class ReviewPanel(QtWidgets.QDockWidget):
         except (ValueError,OSError) as e: self.status.setText(diagnostic(e))
 
     def job_changed(self,state):
+        from .workbench import RIBBON
+        if RIBBON is not None: RIBBON.sync()
         self.status.setText('Native solve • '+state)
         running=state in ('queued','running')
         self.progress.setVisible(running)
         self.run.setEnabled(not running); self.cancel.setEnabled(running)
+        self.cases.setEnabled(not running)
+        self.case_table.setEnabled(not running)
         self.progress.setRange(0,0 if running else 1); self.progress.setValue(1 if state=='succeeded' else 0)
-        if state=='succeeded': self.refresh()
+        if state=='succeeded':
+            self.refresh()
+            if not self.pages.isHidden() and self.task.currentData() == 'Cases':
+                self.task.setCurrentIndex(self.task.findData('History'))
 
     def cancel_job(self):
         if self.session.job: self.session.job.cancel()
@@ -406,6 +584,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
             value=self.session.show_sample(self.time.value(),selected,self.unit.currentText())
             self.status.setText('CURRENT • native result • t = '+format(value['time_s'],'.6g')+' s')
             self.legend.setText(f"{value['lower']:.4g} — {value['upper']:.4g} {value['unit']}  /  fixed scale")
+            self.history.sample=self.time.value()
             self.history.points=value['history']; self.history.unit=value['unit']; self.history.update()
             lines=['HEAT FLOW / W','Node order: '+', '.join(self.session.result['node_ids'])]
             native=self.session.result['native']
@@ -435,7 +614,11 @@ class ReviewPanel(QtWidgets.QDockWidget):
                 vertex=max(0,self.field_vertex.currentIndex())
                 self.legend.setText(f'{min(all_values):.4g} — {max(all_values):.4g} {unit} / fixed scale')
                 self.history.points=[(t,row[vertex]-offset) for t,row in zip(descriptor['times'],scalars)]
+                self.history.sample=sample
                 self.history.unit=unit;self.history.update()
+            else:
+                self.history.points=[];self.history.update()
+                self.legend.setText(self.overlay_mode.currentText())
             self.budget.setPlainText(json.dumps(value,indent=2))
         except ValueError as e:
             self.status.setText(diagnostic(e));self.history.points=[];self.history.update()
