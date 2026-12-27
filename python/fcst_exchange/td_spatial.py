@@ -6,9 +6,9 @@ import math
 from pathlib import PurePosixPath
 
 from fcst_app.discretization import MeshRegion, from_regions, identity
-from fcst_contracts import canonical
+from fcst_contracts import MAX_MODEL_BYTES, canonical
 
-from .core import Limits, reject
+from .core import reject
 from .td_filer import expression_is_constant
 from .td_geometry import BrickPayload
 from .td_geometry_mesh import LENGTH_UNITS, primitive_grid, selected_geometry, world_point
@@ -151,7 +151,7 @@ def prepare_spatial(staged, properties, length_unit, *, temperature, temperature
         # This conservative lower bound avoids building an over-limit grid.
         counts = [len(axis) - 1 for axis in grid[0]]
         mapping_count += counts[0] * counts[1] * (8 * counts[2] if counts[2] else 4)
-        if mapping_count * 172 > Limits().file_bytes:
+        if mapping_count * 172 > MAX_MODEL_BYTES:
             reject('td_spatial_input_limit')
         region = _region(f'td-spatial-{source_revision}-{handle}-', bindings[binding], thickness, grid)
         regions.append(region)

@@ -12,10 +12,9 @@ import time
 import uuid
 
 from fcst_contracts import VERSION, ContractError, loads, read, normalize, dependency_order, verify_artifact
-from .persistence import (Package, PersistenceError, encode, reject, semantic_hash,
+from .persistence import (MAX_STATE_BYTES, Package, PersistenceError, encode, reject, semantic_hash,
                           save_package, publication_lock, _save_package, atomic_file, _fault, read_manifest)
 
-MAX_STATE_BYTES = 1048576  # No silent audit/dedup pruning; explicit capacity failure.
 DERIVED_KINDS = {"geometry", "mesh", "optics", "environment", "solve", "comparison", "acceptance"}
 
 
@@ -173,7 +172,8 @@ class ProjectStore:
             if package is None:
                 package = Package.create(model)
             package = Package(package.manifest, package.files)
-            state = loads(package.files["audit/state.json"]) if "audit/state.json" in package.files else initial_state(package.model)
+            state = (loads(package.files["audit/state.json"], max_bytes=MAX_STATE_BYTES)
+                     if "audit/state.json" in package.files else initial_state(package.model))
             if "audit/state.json" not in package.files:
                 state["model_artifact_id"] = package.manifest["model_artifact_id"]
             validate_state(state, package.model)
@@ -212,7 +212,7 @@ class ProjectStore:
         row = self.db.execute("SELECT data FROM project WHERE id=1").fetchone()
         if row is None:
             reject("missing_project")
-        state = loads(row[0])
+        state = loads(row[0], max_bytes=MAX_STATE_BYTES)
         validate_state(state, read("model", state["model"]))
         return state
 
@@ -617,7 +617,7 @@ class ProjectStore:
             host = state["host"]
             try:
                 package = Package.open(package_path)
-                saved_host = loads(package.files.get("audit/state.json", b"{}" )).get("host", {})
+                saved_host = loads(package.files.get("audit/state.json", b"{}"), max_bytes=MAX_STATE_BYTES).get("host", {})
                 matched = (host.get("status") in {"host_written", "package_written", "clean"}
                            and host.get("revision") == state["model"]["revision"]
                            and host.get("semantic_hash") == semantic_hash(state["model"])

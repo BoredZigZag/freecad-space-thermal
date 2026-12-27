@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 
-from fcst_contracts import VERSION, ContractError, frame, loads, read, unframe, verify_artifact
+from fcst_contracts import VERSION, ContractError, frame, loads, loads_model, read, unframe, verify_artifact
 from fcst_contracts.worker import Transcript
 from .persistence import (Package, PersistenceError, atomic_file, encode, is_link,
                           publication_lock, read_bounded, reject, safe_path, semantic_hash, _fault)
@@ -262,7 +262,7 @@ class JobStore:
                     reject("unsolicited_cancel")
                 record["cancel_acknowledged"] = True
             if kind == "checkpoint":
-                model = loads(self.db.execute("SELECT snapshot FROM jobs WHERE id=?",(job_id,)).fetchone()[0])
+                model = loads_model(self.db.execute("SELECT snapshot FROM jobs WHERE id=?",(job_id,)).fetchone()[0])
                 case = next(e for e in model["entities"] if e["id"] == record["case_id"])
                 if (payload["snapshot_hash"] != record["semantic_hash"]
                         or payload["build_hash"] != record["execution"]["build_hash"]
@@ -310,7 +310,7 @@ class JobStore:
                 or any(metadata[k] != manifest[k] for k in ("node_ids", "time_count"))
                 or metadata["quantities"] != sorted(manifest["quantities"])):
             reject("result_binding")
-        model = loads(self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (record["id"],)).fetchone()[0])
+        model = loads_model(self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (record["id"],)).fetchone()[0])
         nodes = {e["id"] for e in model["entities"] if e["kind"] == "node"}
         if not set(manifest["node_ids"]) <= nodes:
             reject("result_binding")
@@ -339,7 +339,7 @@ class JobStore:
         if not historical and (model["revision"] != record["revision"] or semantic_hash(model) != record["semantic_hash"]):
             reject("stale_result")
         return {"job": record, "manifest": manifest,
-                "snapshot": loads(self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()[0])}
+                "snapshot": loads_model(self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()[0])}
 
     def attach(self, actor, scopes, job_id):
         with self.project.transaction():
@@ -411,7 +411,7 @@ class JobStore:
             prior = self.db.execute("SELECT id,snapshot FROM jobs WHERE actor=? AND request_key=?",
                                     (actor,request["idempotency_key"])).fetchone()
             data = prior[1] if prior else encode(self.project.snapshot())
-            if args["snapshot"] != reference("snapshots/model.json",data) or args["semantic_hash"] != semantic_hash(loads(data)):
+            if args["snapshot"] != reference("snapshots/model.json",data) or args["semantic_hash"] != semantic_hash(loads_model(data)):
                 reject("snapshot_binding")
             job = self.submit(actor,scopes,request["idempotency_key"],args["case_id"],
                               expected_revision=request["expected_revision"],execution=execution)
@@ -508,7 +508,7 @@ class Scheduler:
         # Attempts always get a new directory. Leftovers cannot masquerade as output.
         directory.mkdir(exist_ok=False)
         frozen = self.jobs.bytes(job_id,"input/snapshots/model.json")
-        frozen_model = read("model",loads(frozen))
+        frozen_model = read("model",loads_model(frozen))
         if (semantic_hash(frozen_model) != record["semantic_hash"] or frozen_model["revision"] != record["revision"]
                 or frozen_model["project_id"] != record["project_id"]
                 or frozen != self.jobs.db.execute("SELECT snapshot FROM jobs WHERE id=?",(job_id,)).fetchone()[0]):

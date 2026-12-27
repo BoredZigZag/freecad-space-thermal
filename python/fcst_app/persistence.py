@@ -20,7 +20,12 @@ import uuid
 import zipfile
 import zlib
 
-from fcst_contracts import VERSION, loads, read, snapshot, canonical, verify_artifact
+from fcst_contracts import MAX_MODEL_BYTES, VERSION, loads, loads_model, read, snapshot, canonical, verify_artifact
+
+# Internal containers retain multiple complete documents (snapshots and undo,
+# or a model and its result). Each individual model keeps its own byte cap.
+MAX_STATE_BYTES = 4 * MAX_MODEL_BYTES
+MAX_REVIEW_BYTES = 2 * MAX_MODEL_BYTES + 4096
 
 
 class PersistenceError(ValueError):
@@ -128,7 +133,7 @@ class Package:
             ref = record["artifact"]
             verify_artifact(ref, self.files[ref["path"]])
         model_record = next(r for r in records if r["id"] == self.manifest["model_artifact_id"])
-        self.model = read("model", loads(self.files[model_record["artifact"]["path"]]))
+        self.model = read("model", loads_model(self.files[model_record["artifact"]["path"]]))
         if any(self.manifest[k] != self.model[k] for k in ("project_id", "revision")):
             reject("snapshot_mismatch")
         refs = {r["artifact"]["path"]: r["artifact"] for r in records}
@@ -211,7 +216,14 @@ class Package:
             if record["role"] in {"audit", "evidence"}:
                 if suffix != ".json":
                     reject("storage_format")
-                value = loads(self.files[name])
+                if name == "audit/state.json" and record["role"] == "audit":
+                    continue  # Checked against the current model below.
+                if record["role"] == "evidence" and name.startswith(("spatial-inputs/", "review-inputs/")):
+                    value = loads_model(self.files[name])
+                elif record["role"] == "evidence" and name.startswith("review/"):
+                    value = loads(self.files[name], max_bytes=MAX_REVIEW_BYTES)
+                else:
+                    value = loads(self.files[name])
                 if record["role"] == "evidence" and name.startswith("advanced-physics/vessel-network/"):
                     from .network_runs import validate_network_run
                     validate_network_run(value, self.model, name, self.files[name])
@@ -241,7 +253,7 @@ class Package:
             if next(r for r in records if r["artifact"]["path"] == "audit/state.json")["role"] != "audit":
                 reject("storage_format")
             from .store import validate_state
-            state = loads(self.files["audit/state.json"])
+            state = loads(self.files["audit/state.json"], max_bytes=MAX_STATE_BYTES)
             validate_state(state, self.model)
             inspect(state)
             if state["model_artifact_id"] != self.manifest["model_artifact_id"]:
@@ -585,9 +597,7 @@ def migrate_project(source, destination, *, fault=None):
     source, destination = Path(source), Path(destination)
     if source.resolve() == destination.resolve() or destination.exists():
         reject("migration_requires_new_target")
-    if source.stat().st_size > 1048576:
-        reject("package_limit")
-    raw = source.read_bytes()
-    upgraded = migrate_legacy(loads(raw))
+    raw = read_bounded(source, MAX_MODEL_BYTES)
+    upgraded = migrate_legacy(loads_model(raw))
     package = Package.create(upgraded.model, [(str(uuid.uuid4()), "source_original", "sources/migration-input.json", raw, [])])
     return save_package(package, destination, fault=fault)

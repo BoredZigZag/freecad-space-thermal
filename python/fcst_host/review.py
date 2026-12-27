@@ -6,8 +6,8 @@ import re
 import uuid
 from hashlib import sha256
 
-from fcst_contracts import loads, normalize, read,verify_artifact,MAX_BYTES
-from fcst_app.persistence import Package, encode, reject, semantic_hash
+from fcst_contracts import loads, loads_model, normalize, read, verify_artifact, MAX_BYTES
+from fcst_app.persistence import MAX_REVIEW_BYTES, Package, encode, reject, semantic_hash
 
 
 def uid(number):
@@ -146,7 +146,7 @@ def request(model, options, case_id=None, thermal_input=None, *, read_mesh=None,
 def validate_result(value, model):
     """Reject stale, partial, substituted and non-native results before display."""
     # Round trip bounds depth, size, duplicate keys, finite numbers and inert text.
-    value = loads(encode(value))
+    value = loads_model(encode(value))
     model = read('model', model)
     if not isinstance(value,dict): reject('invalid_result')
     if value.get('model_hash') != semantic_hash(model):
@@ -219,9 +219,8 @@ def attach_result(store, result, submitted_model, input_value, worker_hash):
                       input=input_value, worker_sha256=worker_hash))
     request_artifact=None;dependencies=[]
     if len(raw)>MAX_BYTES:
-        # Keep the same per-document reader budget. Large spatial requests are
-        # separate immutable JSON artifacts rather than repeated inside results.
-        request=encode(input_value);loads(request)
+        # Preserve the existing split representation for large requests.
+        request=encode(input_value);loads_model(request)
         request_artifact=next((a for a in store._artifacts() if a[1]=='evidence' and a[3]==request),None)
         if request_artifact is None:
             request_id=str(uuid.uuid4())
@@ -229,7 +228,7 @@ def attach_result(store, result, submitted_model, input_value, worker_hash):
         dependencies=[request_artifact[0]]
         ref=dict(path=request_artifact[2],sha256=sha256(request).hexdigest(),byte_length=len(request))
         raw=encode(dict(schema_version=2,model=submitted_model,result=result,input_artifact=ref,worker_sha256=worker_hash))
-    loads(raw)
+    loads(raw, max_bytes=MAX_REVIEW_BYTES)
     path = 'review/'+result_id+'.json'
     with store.transaction():
         state = store.state()
@@ -260,12 +259,12 @@ def query_result(store, result_id, *, historical=False):
     artifact = next((a for a in store._artifacts() if a[0] == result_id and a[2] == 'review/'+result_id+'.json'), None)
     if artifact is None:
         reject('result_unavailable')
-    value = loads(artifact[3])
+    value = loads(artifact[3], max_bytes=MAX_REVIEW_BYTES)
     if value.get('schema_version')==2:
         ref=value.get('input_artifact',{})
         request=next((a for a in store._artifacts() if a[2]==ref.get('path')),None)
         if request is None:reject('result_identity')
-        verify_artifact(ref,request[3]);submitted=loads(request[3])
+        verify_artifact(ref,request[3]);submitted=loads_model(request[3])
         if not isinstance(submitted,dict):reject('result_identity')
         submitted=submitted.get('thermal_input',submitted)
         if not isinstance(submitted,dict) or submitted.get('model')!=value['model']:reject('result_identity')

@@ -10,7 +10,7 @@ from hashlib import sha256
 import re
 
 from fcst_app.persistence import encode
-from fcst_contracts import ContractError, read, loads
+from fcst_contracts import ContractError, read, loads_model
 from .core import (ExchangeError, Limits, Preview, Source, fidelity, reject, target_id)
 from .esatan_syntax import NAME, statements, assignments, split
 from .sinda import SindaUnits, scalar
@@ -222,7 +222,7 @@ def _convert(sources, graph, diagnostics, units, version):
              'mappings':[],'attachments':[],'assumptions':['Explicit source units; reviewed constant D-deck subset'],
              'limitations':['Native-project and solver qualification remain separate'],
              'audit':{'timestamp':'source-import'},'gui':{'selection':[]}}
-    try: model = read('model',loads(encode(model)))
+    try: model = read('model',loads_model(encode(model)))
     except ContractError:
         model = None; diagnostics.append({'source_id':'model','code':'esatan_model_contract'})
     diagnostics += [{'source_id':r['source_id'],'code':r['limitations'][0]} for r in rows if r['limitations']]

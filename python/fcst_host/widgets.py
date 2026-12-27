@@ -6,7 +6,7 @@ from pathlib import Path
 import uuid
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from fcst_contracts import BUNDLE, ContractError, loads
+from fcst_contracts import BUNDLE, ContractError, loads, MAX_BYTES, MAX_MODEL_BYTES
 from fcst_app.persistence import PersistenceError, encode, reject
 from . import review
 from .icons import icon
@@ -208,6 +208,10 @@ class NativeJob(QtCore.QObject):
                                         session.read_artifact) if session.case_id else None
             self.flag, self.input = review.request(self.model, session.options, session.case_id, session.thermal_input,
                                                    read_mesh=session.read_artifact, mission=mission)
+        self.json_limit = MAX_MODEL_BYTES if self.flag in ("--thermal-steady", "--thermal-transient") else MAX_BYTES
+        self.request_bytes = self.input if self.network is not None else encode(self.input)
+        if self.network is None and len(self.request_bytes) > self.json_limit:
+            reject("input_limit")
         self.worker_hash = sha256(self.worker.read_bytes()).hexdigest()
         self.id = str(uuid.uuid4()); self.state = 'queued'; self.output = bytearray(); self.error_bytes = 0
         session.store.db.execute('CREATE TABLE IF NOT EXISTS host_runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, revision INTEGER NOT NULL, worker_sha256 TEXT NOT NULL)')
@@ -244,12 +248,12 @@ class NativeJob(QtCore.QObject):
         if self.state != 'queued': return
         self.update('running')
         if self.state != 'running': return
-        self.process.write(self.input if self.network is not None else encode(self.input))
+        self.process.write(self.request_bytes)
         self.process.closeWriteChannel()
 
     def read_output(self):
         self.output.extend(bytes(self.process.readAllStandardOutput()))
-        if len(self.output)>1048576: self.stop('output_limit')
+        if len(self.output)>self.json_limit: self.stop('output_limit')
 
     def read_error(self):
         self.error_bytes += len(bytes(self.process.readAllStandardError()))
@@ -270,7 +274,7 @@ class NativeJob(QtCore.QObject):
                     reject("stale_result")
                 self.network.attach(self.session.store, bytes(self.output), self.worker_hash)
             else:
-                value = loads(bytes(self.output))
+                value = loads(bytes(self.output), max_bytes=self.json_limit)
                 result_id = review.attach_result(self.session.store,value,self.model,self.input,self.worker_hash)
                 self.session.load_result(result_id)
             self.update('succeeded')

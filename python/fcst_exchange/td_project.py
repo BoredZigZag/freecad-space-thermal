@@ -10,7 +10,7 @@ import tempfile
 import shutil
 
 from fcst_app.persistence import encode
-from fcst_contracts import ContractError,loads,read
+from fcst_contracts import loads_model, ContractError,loads,read
 from .core import reject,target_id
 from .vendor_paths import path_name,checked_path
 from .export import rename_new
@@ -170,7 +170,7 @@ def inventory(project,data,*,copied_root=None):
            'mappings':[],'attachments':[],'assumptions':['API working units explicitly set to SI'],
            'limitations':['Only explicitly mapped constant network entities are native; remaining TD collections are retained in source IR'],
            'audit':{'timestamp':'source-import'},'gui':{'selection':[]}}
-    try:model=read('model',loads(encode(model)))
+    try:model=read('model',loads_model(encode(model)))
     except ContractError:model=None;errors.append({'code':'td_native_contract'})
     runnable=model is not None and bool(handles) and not errors and all(r['status']=='native-reconstructed' for r in records)
     report={'profile':PROFILE,'source_revision':project.source_hash,'source_kind':'thermal-model' if node_data else 'geometry-only',

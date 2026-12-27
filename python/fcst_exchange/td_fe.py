@@ -5,10 +5,10 @@ from itertools import product
 import math
 
 from fcst_app.discretization import MeshRegion, from_regions, identity
-from fcst_contracts import canonical
+from fcst_contracts import MAX_MODEL_BYTES, canonical
 from fcst_contracts.spatial import determinant
 
-from .core import Limits, reject
+from .core import reject
 from .td_decode import decode_drawing
 from .td_filer import expression_is_constant
 from .td_geometry import LinearShellPayload, LinearSolidPayload
@@ -123,7 +123,7 @@ def prepare_elements(staged, properties, length_unit, *, temperature, temperatur
                 or payload.shape not in TOPOLOGY or payload.fields.get('additional_node_selector')):
             reject('td_fe_topology_unmapped')
         identifiers.update(payload.fields['node_handles'])
-    if sum(len(payload.fields['node_handles']) for _, payload in geometry)*172 > Limits().file_bytes:
+    if sum(len(payload.fields['node_handles']) for _, payload in geometry)*172 > MAX_MODEL_BYTES:
         reject('td_spatial_input_limit')
     nodes = {p.record['handle']: p for p in decode_drawing(staged.snapshot, handles=identifiers).payloads
              if isinstance(p,NodePayload)}

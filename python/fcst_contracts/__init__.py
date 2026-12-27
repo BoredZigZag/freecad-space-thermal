@@ -14,6 +14,7 @@ import struct
 BUNDLE = json.loads(Path(__file__).with_name("bundle.json").read_text(encoding="utf-8"))
 VERSION = BUNDLE["version"]
 MAX_BYTES = 1048576
+MAX_MODEL_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -34,10 +35,15 @@ def fail(code, pointer=""):
     raise ContractError(code, pointer)
 
 
-def loads(raw):
+def loads_model(raw):
+    """Strict reader for a model snapshot or thermal solver document."""
+    return loads(raw, max_bytes=MAX_MODEL_BYTES)
+
+
+def loads(raw, *, max_bytes=MAX_BYTES):
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
-    if len(raw) > MAX_BYTES:
+    if len(raw) > max_bytes:
         fail("invalid_json")
     def pairs(items):
         result = {}
@@ -482,7 +488,10 @@ def snapshot(model):
 
 def inspect(kind, raw):
     try:
-        value = unframe(raw) if kind == "worker-frame" else read(kind, loads(raw))
+        if kind == "worker-frame":
+            value = unframe(raw)
+        else:
+            value = read(kind, loads_model(raw) if kind == "model" else loads(raw))
         semantic = snapshot(value) if kind == "model" else value
         return {"status": "passed", "normalized": value, "canonical": canonical(semantic).hex(),
                 "semantic_hash": sha256(b"FCST-semantic-v1\0" + canonical(semantic)).hexdigest()}

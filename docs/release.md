@@ -57,6 +57,20 @@ separate process commit peaks for the solver and application. The gate
 requires the frozen hardware digest and retains Foundation's million-facet
 timing, memory and error curves. Hosted timings are observations only.
 
+## JSON file limits
+
+Model snapshots and thermal solver JSON now accept **16 MiB (16,777,216
+bytes)** per document. For a steady or transient solve, the complete
+request must fit, including any case settings and time samples. Use
+`fcst spatial-solve thermal.json --worker bin/fcst-worker.exe --output result.json`
+for a prepared thermal input. The same limit applies to the FreeCAD
+spatial input reader and the native thermal worker.
+
+The release checks pass valid documents at exactly 16 MiB and reject
+one extra whitespace byte. They also solve a thermal file with more than
+1 MiB of model content through the CLI. General contract messages and
+manifests keep their 1 MiB cap. The worker frame cap remains 64 KiB.
+
 ## Edit and solve a large steady network
 
 The application supports linear steady conduction with up to 100,000 nodes
@@ -99,8 +113,8 @@ values per node and two uint32 endpoints plus one binary64 per link.
 At full capacity this is 20,800,016 bytes. The worker returns `FCSTSOL1`
 and one binary64 temperature per node. The application checks every
 balance before accepting a result for the current revision. Sparse LU
-fill limits still apply to graphs with different connectivity. The 1 MiB
-JSON contract and 256 MiB project budget stay in force. Each distinct
+fill limits still apply to graphs with different connectivity. The 256 MiB
+project budget stays in force. Each distinct
 edited mesh is retained for undo and counts toward that project budget.
 
 The release check edits and solves the full graph through the CLI, reopens
@@ -116,7 +130,7 @@ Choose `links` for endpoints. Follow `next_offset` until null. Python clients
 can open `fcst_app.sparse_review.SparseReview(path)` once and iterate
 `pages("nodes", limit=128, sample=0)`. Each response contains at most 1,024
 rows. Indices are zero-based. This read-only profile uses the existing bulk
-HDF5 budgets and leaves the 1 MiB worker JSON limit in force.
+HDF5 budgets.
 
 The conduction mesh at `mesh/node-stencils-v1.h5` has one row per vertex.
 The first index identifies the row's vertex. Subsequent indices are link

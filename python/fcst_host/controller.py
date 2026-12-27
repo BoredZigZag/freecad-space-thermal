@@ -164,11 +164,11 @@ class Session:
         configurations=[]
         spatial_inputs=[a for a in store._artifacts() if a[2].startswith('spatial-inputs/')]
         if spatial_inputs:
-            from fcst_contracts import loads
+            from fcst_contracts import loads_model
             from fcst_app.discretization import read_input
             candidates=[]
             for artifact in spatial_inputs:
-                value=read_input(loads(artifact[3]))
+                value=read_input(loads_model(artifact[3]))
                 if value['model']==store.snapshot():candidates.append(value)
             if len(candidates)>1:reject('ambiguous_spatial_input')
             if candidates:session.thermal_input=candidates[0]

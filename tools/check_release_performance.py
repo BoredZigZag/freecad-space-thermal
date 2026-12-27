@@ -2,6 +2,7 @@
 """Measure the native sparse solve and bounded post-load inspection on the same field."""
 
 import argparse
+import json
 import math
 import os
 from pathlib import Path
@@ -12,6 +13,37 @@ import traceback
 from check_numerical import hardware
 from profile_support import ROOT, cmake_tools, revision, run
 from release_candidate import call, digest, encoded, load, write
+
+
+def check_json_limits(worker):
+    from fcst_contracts import MAX_BYTES, MAX_MODEL_BYTES
+
+    def exercise(args, raw, accepted):
+        result = subprocess.run([str(worker), *args], input=raw, cwd=worker.parent,
+                                capture_output=True, timeout=30)
+        data = json.loads(result.stdout)
+        if (result.stderr or result.returncode != (0 if accepted else 1)
+                or data.get("status") != ("passed" if accepted else "failed")
+                or not accepted and data.get("code") != "invalid_json"):
+            raise ValueError("release_capacity_limit")
+        return data
+
+    fixtures = ROOT / "tests/fixtures/thermal"
+    model = load(fixtures / "material-network.json")
+    transient = dict(thermal_input=load(fixtures / "transient-single.json"),
+                     transient=dict(start=0, end=2, output_times=[0, 1, 2],
+                                    absolute_temperature_tolerance=1e-5, relative_temperature_tolerance=0))
+    # Use valid documents at the exact byte boundary. One extra whitespace byte
+    # remains valid JSON, so only the length check can reject the oversized copy.
+    for args, value in [(("--contract", "model"), model["model"]), (("--thermal-prepare",), model),
+                        (("--thermal-steady",), model), (("--thermal-transient",), transient)]:
+        raw = encoded(value).ljust(MAX_MODEL_BYTES)
+        exercise(args, raw, True)
+        exercise(args, raw + b" ", False)
+    operation = (ROOT / "tests/fixtures/contracts/operation-nested-expression.json").read_bytes().ljust(MAX_BYTES)
+    exercise(("--contract", "operation"), operation, True)
+    exercise(("--contract", "operation"), operation + b" ", False)
+    return MAX_MODEL_BYTES
 
 
 def check(subject, worker, logs):
@@ -33,13 +65,7 @@ def check(subject, worker, logs):
     if (not math.isfinite(observed["solve_seconds"]) or not 0 < observed["solve_seconds"]
             or not math.isfinite(observed["maximum_error_K"]) or not 0 <= observed["maximum_error_K"] <= 1e-8):
         raise ValueError("release_performance_oracle")
-    # Current schema limits are exercised on the real worker entry point.
-    from fcst_contracts import MAX_BYTES
-    excess = b" " * MAX_BYTES + b"{}"
-    rejected = subprocess.run([str(worker), "--contract", "model"], input=excess,
-                              cwd=worker.parent, capture_output=True, timeout=30)
-    if rejected.returncode != 1:
-        raise ValueError("release_capacity_limit")
+    json_limit = check_json_limits(worker)
     application = {}
     run([sys.executable, str(ROOT / "tools/release_review.py"), str(worker)], logs, logs / "review.json",
         env=env, timeout=240, resources=application)
@@ -49,6 +75,7 @@ def check(subject, worker, logs):
             or review["application"]["input_sha256"] != policy["network_sha256"]):
         raise ValueError("release_review_topology")
     return {"schema_version": 3, "candidate": revision(), "worker_sha256": digest(worker.read_bytes()),
+            "model_json_limit_bytes": json_limit,
             "subject_sha256": digest(subject.read_bytes()),
             "workload_sha256": digest((ROOT / "engine/tests/release_subject.cpp").read_bytes()),
             "hardware_sha256": digest(encoded(hardware_profile)), "reference_hardware": hardware_profile == reference,

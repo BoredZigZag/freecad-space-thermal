@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from fcst_app.persistence import encode, reject, save_package
 from fcst_app.radiation_case import read_case_mission
-from fcst_contracts import loads
+from fcst_contracts import MAX_BYTES, MAX_MODEL_BYTES, loads
 from fcst_host import review
 
 
@@ -29,6 +29,9 @@ def solve_case(package, case_id, worker, *, output=None):
                                        read_mesh=package.files.__getitem__,
                                        mission=read_case_mission(package.manifest, package.model, case_id, package.files.__getitem__))
         raw = encode(payload)
+        limit = MAX_MODEL_BYTES if flag in ("--thermal-steady", "--thermal-transient") else MAX_BYTES
+        if len(raw) > limit:
+            reject("input_limit")
     env = {key: os.environ[key] for key in ('SystemRoot', 'WINDIR') if key in os.environ}
     env.update(PATH=str(worker.parent), OMP_NUM_THREADS='1')
     try:
@@ -51,4 +54,4 @@ def solve_case(package, case_id, worker, *, output=None):
         return dict(status="passed", case_id=case_id, semantic_hash=network.identity, worker_sha256=worker_hash,
                     nodes=network.nodes, links=network.links, minimum_K=float(network.temperatures.min()),
                     maximum_K=float(network.temperatures.max()), saved=output is not None)
-    return review.validate_result(loads(process.stdout), package.model)['native']
+    return review.validate_result(loads(process.stdout, max_bytes=limit), package.model)['native']

@@ -17,6 +17,43 @@ from release_candidate import lifecycle
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_model_json_limit_and_edit_history(self):
+        from fcst_contracts import ContractError, MAX_BYTES, MAX_MODEL_BYTES, inspect, loads, loads_model
+        from fcst_app.persistence import Package, encode, semantic_hash
+        from fcst_app.store import ProjectStore
+        from fcst_host import review
+
+        self.assertEqual((MAX_BYTES, MAX_MODEL_BYTES), (1048576, 16777216))
+        model = review.example_model()
+        raw = encode(model).ljust(MAX_MODEL_BYTES)
+        self.assertEqual(inspect("model", raw)["status"], "passed")
+        self.assertEqual(inspect("model", raw + b" ")["code"], "invalid_json")
+        self.assertEqual(loads(b"{}".ljust(MAX_BYTES)), {})
+        with self.assertRaises(ContractError):
+            loads(b"{}".ljust(MAX_BYTES+1))
+        with self.assertRaises(ContractError):
+            loads_model(b'{"k":0,"k":1}'.ljust(MAX_BYTES+1))
+
+        model["assumptions"] = [f"{i:04d}" + "x"*252 for i in range(4100)]
+        self.assertGreater(len(encode(model)), MAX_BYTES)
+        with TemporaryDirectory() as folder:
+            folder = Path(folder)
+            with ProjectStore.create(folder/"original.db", model) as store:
+                link = next(e for e in model["entities"] if e["kind"] == "conductor")
+                link["conductance"]["value"] = 5
+                review.change(store, link, expected_revision=0)
+                current = store.snapshot()
+                result = dict(status="passed", model_hash=semantic_hash(current), energy_defect_W=0,
+                              internal_exchange_defect_W=0, backend=dict(execution_mode="fcst_native",
+                              external_reference=False), nodes=[dict(node_id=e["id"], temperature_K=298,
+                              boundary_power_W=0) for e in current["entities"] if e["kind"] == "node"])
+                result_id = review.attach_result(store, result, current, {"model": current}, "a"*64)
+                store.save(folder/"edited.fcst")
+            with ProjectStore.create(folder/"reopened.db", package=Package.open(folder/"edited.fcst")) as store:
+                self.assertEqual(store.snapshot(), current)
+                self.assertEqual(store.state()["history"][0]["before"]["revision"], 0)
+                self.assertFalse(review.query_result(store, result_id)["historical"])
+
     def test_sparse_network_input_boundaries(self):
         from fcst_app import sparse
         from fcst_app.persistence import PersistenceError
@@ -150,6 +187,7 @@ class ReleaseTests(unittest.TestCase):
         candidate, worker = "a" * 40, "b" * 64
         reference = load(ROOT / policy["reference_hardware"])["hardware"]
         data = dict(schema_version=3, candidate=candidate, worker_sha256=worker, subject_sha256="c"*64,
+                    model_json_limit_bytes=16777216,
                     application=dict(worker_sha256=worker, input_bytes=20800016, revision=1,
                                      input_sha256=policy["network_sha256"], maximum_error_K=1e-8,
                                      solve_seconds=60, inspection_seconds=5, paging_seconds=1),
@@ -168,7 +206,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(performance_holds(held, candidate, worker, policy),
                          ["reference_hardware", "inspection", "ui_acknowledgement", "large_application_paging"])
         for change in [dict(sparse=dict(data["sparse"], candidate="c"*40)),
-                       dict(application={}), dict(application=dict(data["application"], worker_sha256="d"*64)),
+                       dict(model_json_limit_bytes=1048576), dict(application={}),
+                       dict(application=dict(data["application"], worker_sha256="d"*64)),
                        dict(application=dict(data["application"], maximum_error_K=2e-8)),
                        dict(review=dict(data["review"], pages={"nodes":98,"links":976})),
                        dict(review=dict(data["review"], topology_sha256="0"*64)),

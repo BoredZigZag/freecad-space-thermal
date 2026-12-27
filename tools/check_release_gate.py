@@ -75,7 +75,8 @@ def performance_holds(data, candidate, worker, policy):
     reference = load(ROOT / policy["reference_hardware"])["hardware"]
     review = data["review"]
     app = data.get("application", {})
-    if (data["schema_version"] != 3 or app.get("worker_sha256") != worker
+    if (data["schema_version"] != 3 or data.get("model_json_limit_bytes") != 16 * 1024 * 1024
+            or app.get("worker_sha256") != worker
             or app.get("input_sha256") != policy["network_sha256"] or app.get("input_bytes") != 20800016
             or app.get("revision") != 1 or type(app.get("maximum_error_K")) not in (int, float)
             or not 0 <= app["maximum_error_K"] <= 1e-8):
@@ -177,7 +178,7 @@ def gate(directory, reports, offline, performance, security, q2, previous):
         raise ValueError("release_performance_compiler")
     if (security.get("candidate") != candidate or security.get("status") != "passed"
             or security.get("sanitizer") != "msvc-address" or security.get("valid_controls") != 1
-            or security.get("malformed_cases") != 11 or security.get("network_malformed_cases") != 12
+            or security.get("malformed_cases") != 12 or security.get("network_malformed_cases") != 12
             or security.get("network_valid_controls") != 1):
         raise ValueError("release_security_binding")
     measured = {**performance, "ui_acknowledgement_seconds":

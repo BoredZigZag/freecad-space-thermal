@@ -11,6 +11,8 @@
 #include "fcst/fluid.hpp"
 #include "offline_probe.hpp"
 #include "sparse_steady.hpp"
+#include <algorithm>
+#include <array>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -44,9 +46,22 @@ int main(int argc, char* argv[]) {
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) == -1) return 2;
 #endif
+    const bool model_input = (operation == "--contract" && std::string_view(argv[2]) == "model") ||
+        operation == "--thermal-prepare" || operation == "--thermal-steady" ||
+        operation == "--thermal-transient" || operation == "--spatial-evaluate";
+    const auto limit = model_input ? fcst::model_json_bytes : fcst::message_json_bytes;
+    // Keep one byte beyond the limit so a valid prefix can never pass as a complete input.
     std::string input;
-    char c;
-    while (input.size() <= 1048576 && std::cin.get(c)) input += c;
+    std::array<char, 16384> block{};
+    while (input.size() <= limit && std::cin) {
+      const auto count = (std::min)(block.size(), limit + 1 - input.size());
+      std::cin.read(block.data(), static_cast<std::streamsize>(count));
+      input.append(block.data(), static_cast<std::size_t>(std::cin.gcount()));
+    }
+    if (std::cin.bad() || (model_input && input.size() > limit)) {
+      std::cout << R"({"status":"failed","code":"invalid_json"})" << '\n';
+      return 1;
+    }
     auto result = argc == 2 ? (operation == "--spatial-evaluate" ? fcst::spatial::inspect(input) :
       operation == "--radiation-evaluate" || operation == "--radiation-steady" ? fcst::radiation::inspect(input,operation == "--radiation-steady") :
       operation == "--radiation-beam" ? fcst::radiation::inspect_beam(input) :

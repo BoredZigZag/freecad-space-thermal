@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 import uuid
 
-from fcst_contracts import BUNDLE, ContractError, dependency_order, loads, read, validate, verify_artifact
+from fcst_contracts import loads_model, BUNDLE, ContractError, dependency_order, loads, read, validate, verify_artifact
 from fcst_app.persistence import encode, is_link, safe_path, PersistenceError
 from .syntax import parse
 from .logic import translate, LANGUAGE, PROCEDURE_LANGUAGES, REGRESSION
@@ -334,7 +334,7 @@ def _convert(sources, graph, diagnostics):
              "source_revision":revision, "source_tool":DIALECT, "source_version":"1", "entries":entries}],
              "mappings":mappings, "attachments":attachments, "assumptions":[], "limitations":[], "audit":{"timestamp":"source-import"}, "gui":{"selection":[]}}
     try:
-        model = read("model", loads(encode(model)))
+        model = read("model", loads_model(encode(model)))
     except (ContractError, TypeError, KeyError, RecursionError) as error:
         source_id = "model"
         if isinstance(error,ContractError):
@@ -422,7 +422,7 @@ class ReferenceAdapter:
         if kind not in {"model", "manifest", "manifest2", "spatial"}:
             reject("unsupported_contract")
         try:
-            return read(kind, loads(raw))
+            return read(kind, loads_model(raw) if kind == "model" else loads(raw))
         except ContractError:
             reject("foundation_contract")
 

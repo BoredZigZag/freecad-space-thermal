@@ -2,6 +2,18 @@
 
 ## WP-19 editable network
 
+[Foundation run 52011757827](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52011757827)
+started jobs 3 s after creation. Its cold path was 821 s across units
+(123 s), Debug (671 s), aggregation (23 s) and 4 s of gaps. Release
+overlapped for 392 s. Debug spent 60 s before the driver and 78 s saving
+the download cache. With the same parallelism as the prior warm run,
+the drivers took 522.938 and 326.766 s. Debug radiation took 261.391 s
+and 259.922 CPU seconds. Debug spatial and host warnings tracked CPU work
+(233.891 and 217.125 s elapsed, 228.578 and 211.969 CPU seconds).
+Release host took 175.391 s and 174.828 CPU seconds. The prior warm run
+below had a different cache state. The new JSON boundary checks run in
+the parallel candidate workflow to avoid adding more work to this path.
+
 [Foundation run 52008271501](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52008271501)
 took 623 s from first job start through gate completion. Units, Debug and
 aggregation took 85, 508 and 25 s with 5 s of gaps. Release (383 s) and

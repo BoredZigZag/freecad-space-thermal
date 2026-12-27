@@ -7,7 +7,7 @@ import math
 from pathlib import Path, PurePosixPath
 import re
 
-from fcst_contracts import BUNDLE, ContractError, loads, read, dependency_order
+from fcst_contracts import BUNDLE, ContractError, loads_model, read, dependency_order
 from fcst_app.persistence import encode
 from .core import (ExchangeError, Limits, Preview, Source, target_id, fidelity, reject)
 from .syntax import Record
@@ -352,7 +352,7 @@ def _convert(sources,graph,errors,units,limits,*,time_loads=None):
            'source_tool':'SINDA/FLUINT','source_version':'6.3','entries':entries}], 'mappings':[],'attachments':[],
            'assumptions':['Explicit caller-supplied source units; constant network subset only'],
            'limitations':['Native execution and Q1 comparison qualification remain separately gated'], 'audit':{'timestamp':'source-import'},'gui':{'selection':[]}}
-    try:model=read('model',loads(encode(model)))
+    try:model=read('model',loads_model(encode(model)))
     except ContractError:errors.append({'code':'sinda_model_contract','source_id':'model'});model=None
     for row in rows:
         if row['status']!='native-reconstructed':errors.append({'code':row['limitations'][0],'source_id':row['source_id']})

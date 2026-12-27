@@ -14,7 +14,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from fcst_contracts import BUNDLE, ContractError, loads, read
+from fcst_contracts import BUNDLE, ContractError, loads_model, read
 from fcst_app.persistence import encode
 from .core import reject, Limits
 from .export import rename_new
@@ -30,7 +30,7 @@ FIELDS = {'submodel': {'id','kind','label'},
 
 def _model(model):
     try:
-        result=read('model',loads(encode(deepcopy(model))))
+        result=read('model',loads_model(encode(deepcopy(model))))
     except (ContractError,ValueError,TypeError,RecursionError):
         reject('sinda_writer_model_contract')
     if result['mappings'] or result['attachments']:

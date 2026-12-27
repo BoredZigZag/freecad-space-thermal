@@ -128,8 +128,8 @@ struct Parser {
     if(result.ec!=std::errc{} || !std::isfinite(d)) fail("invalid_json");
     return J(d);
   }
-  J parse() {
-    if(s.size()>1048576 || (!s.empty() && MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0)==0)) fail("invalid_json");
+  J parse(std::size_t limit = message_json_bytes) {
+    if(s.size()>limit || (!s.empty() && MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0)==0)) fail("invalid_json");
     J j=value(); ws(); if(p!=s.size()) fail("invalid_json"); return j;
   }
 };
@@ -484,7 +484,7 @@ std::string thermal::inspect(std::string_view input) {
 }
 std::string thermal::inspect_steady(std::string_view input) {
   try {
-    auto j=Parser{input}.parse();
+    auto j=Parser{input}.parse(model_json_bytes);
     const bool wrapped=j.has("thermal_input");
     if(wrapped) {
       if(j.obj().size()!=2 || !j.has("environment_power_W")) fail("schema");
@@ -583,11 +583,11 @@ int run_worker(const std::string& root, const std::string& job_id) {
       if(attributes==INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)!=0) fail("artifact");
     }
     auto size=std::filesystem::file_size(path);
-    if(size>1048576 || static_cast<double>(size)!=ref.at("byte_length").num() || std::filesystem::hard_link_count(path)!=1) fail("artifact");
+    if(size>model_json_bytes || static_cast<double>(size)!=ref.at("byte_length").num() || std::filesystem::hard_link_count(path)!=1) fail("artifact");
     std::ifstream input(path,std::ios::binary); std::string model_bytes(static_cast<std::size_t>(size),'\0');
     input.read(model_bytes.data(),static_cast<std::streamsize>(size));
     if(static_cast<std::uintmax_t>(input.gcount())!=size || sha256(model_bytes)!=ref.at("sha256").str()) fail("artifact");
-    auto model=read("model",Parser{model_bytes}.parse());
+    auto model=read("model",Parser{model_bytes}.parse(model_json_bytes));
     if(sha256(std::string("FCST-semantic-v1\0",17)+canonical(snapshot(model)))!=payload.at("semantic_hash").str()) fail("artifact");
     bool found=false;
     for(const auto& entity:model.at("entities").arr()) if(entity.at("kind").str()=="case" && entity.at("id")==payload.at("case_id")) found=true;
@@ -608,7 +608,8 @@ std::string inspect_contract(std::string_view kind,std::string_view input) {
       if(n==0 || n>65536 || input.size()!=static_cast<std::size_t>(n)+4) fail("invalid_json");
       input.remove_prefix(4); kind="worker";
     }
-    auto value=read(std::string(kind),Parser{input}.parse()); auto semantic=kind=="model"?snapshot(value):value; auto bytes=canonical(semantic);
+    auto limit = kind=="model" ? model_json_bytes : message_json_bytes;
+    auto value=read(std::string(kind),Parser{input}.parse(limit)); auto semantic=kind=="model"?snapshot(value):value; auto bytes=canonical(semantic);
     return dump(J(J::O{{"status",J("passed")},{"normalized",value},{"canonical",J(hex(bytes))},{"semantic_hash",J(sha256(std::string("FCST-semantic-v1\0",17)+bytes))}}));
   } catch(const Error& e) {
     J::O out{{"status",J("failed")},{"code",J(e.code)}};

@@ -12,7 +12,7 @@ thermal::PropertyLaw thermal_law(const J& table, const std::string& dimension_na
       std::move(jumps), lo, hi};
 }
 thermal::Data thermal_data(std::string_view input) {
-  auto envelope = Parser{input}.parse();
+  auto envelope = Parser{input}.parse(model_json_bytes);
   if (!envelope.has("contract_version") || (envelope.at("contract_version") != J("1.0.0") && envelope.at("contract_version") != J("2.0.0"))) fail("version");
   const bool spatial_input=envelope.at("contract_version")==J("2.0.0");
   static const J schema = [] {
