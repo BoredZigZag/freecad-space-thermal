@@ -7,7 +7,7 @@ import uuid
 from hashlib import sha256
 
 from fcst_contracts import loads, loads_model, normalize, read, verify_artifact, MAX_BYTES
-from fcst_app.persistence import MAX_REVIEW_BYTES, Package, encode, reject, semantic_hash
+from fcst_app.persistence import MAX_REVIEW_BYTES, Package, document, encode, reject, semantic_hash
 
 
 def uid(number):
@@ -146,7 +146,7 @@ def request(model, options, case_id=None, thermal_input=None, *, read_mesh=None,
 def validate_result(value, model):
     """Reject stale, partial, substituted and non-native results before display."""
     # Round trip bounds depth, size, duplicate keys, finite numbers and inert text.
-    value = loads_model(encode(value))
+    value = loads_model(document(value))
     model = read('model', model)
     if not isinstance(value,dict): reject('invalid_result')
     if value.get('model_hash') != semantic_hash(model):
@@ -215,19 +215,20 @@ def attach_result(store, result, submitted_model, input_value, worker_hash):
     """Atomic immutable result plus revision-bound derivation in the portable store."""
     validate_result(result, submitted_model)
     result_id = str(uuid.uuid4())
-    raw = encode(dict(schema_version=1, model=submitted_model, result=result,
-                      input=input_value, worker_sha256=worker_hash))
+    request = document(input_value)
+    raw = None if len(request) > MAX_BYTES else document(dict(schema_version=1, model=submitted_model,
+        result=result, input=input_value, worker_sha256=worker_hash))
     request_artifact=None;dependencies=[]
-    if len(raw)>MAX_BYTES:
+    if raw is None or len(raw)>MAX_BYTES:
         # Preserve the existing split representation for large requests.
-        request=encode(input_value);loads_model(request)
+        loads_model(request)
         request_artifact=next((a for a in store._artifacts() if a[1]=='evidence' and a[3]==request),None)
         if request_artifact is None:
             request_id=str(uuid.uuid4())
             request_artifact=(request_id,'evidence','review-inputs/'+request_id+'.json',request,[])
         dependencies=[request_artifact[0]]
         ref=dict(path=request_artifact[2],sha256=sha256(request).hexdigest(),byte_length=len(request))
-        raw=encode(dict(schema_version=2,model=submitted_model,result=result,input_artifact=ref,worker_sha256=worker_hash))
+        raw=document(dict(schema_version=2,model=submitted_model,result=result,input_artifact=ref,worker_sha256=worker_hash))
     loads(raw, max_bytes=MAX_REVIEW_BYTES)
     path = 'review/'+result_id+'.json'
     with store.transaction():
@@ -243,7 +244,7 @@ def attach_result(store, result, submitted_model, input_value, worker_hash):
         package = Package.create(state['model'], [*existing,*new], state=state,
                                  **store._package_metadata())
         for a in new:
-            store.db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?)',(a[0],a[1],a[2],encode(a[4]),a[3]))
+            store._put_artifact(*a)
         store.db.execute('UPDATE package_manifest SET data=? WHERE id=1', (encode(package.manifest),))
         store._write(state)
     return result_id

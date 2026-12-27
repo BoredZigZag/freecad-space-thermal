@@ -14,7 +14,7 @@ import struct
 BUNDLE = json.loads(Path(__file__).with_name("bundle.json").read_text(encoding="utf-8"))
 VERSION = BUNDLE["version"]
 MAX_BYTES = 1048576
-MAX_MODEL_BYTES = 16 * 1024 * 1024
+MAX_MODEL_BYTES = 1 << 30
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,12 @@ def loads_model(raw):
 def loads(raw, *, max_bytes=MAX_BYTES):
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
+    if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
+        from .streaming import Reader
+        try:
+            return Reader(raw, max_bytes).parse()
+        except (ValueError, RecursionError, MemoryError):
+            fail("invalid_json")
     if len(raw) > max_bytes:
         fail("invalid_json")
     def pairs(items):

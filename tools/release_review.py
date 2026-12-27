@@ -78,14 +78,14 @@ def application(folder, worker, offsets, indices, solution):
                                 capture_output=True, timeout=150, check=True)
         return json.loads(result.stdout)
 
-    # A real JSON file larger than the control-message budget, without padding.
+    # A real JSON file larger than the previous 16 MiB budget, without padding.
     thermal = json.loads((ROOT/"tests/fixtures/thermal/material-network.json").read_bytes())
-    thermal["model"]["assumptions"] = [f"{i:04d}" + "x"*252 for i in range(4100)]
+    thermal["model"]["assumptions"] = [f"{i:05d}" + "x"*251 for i in range(66000)]
     raw = json.dumps(thermal, separators=(",", ":")).encode()
     (folder/"thermal.json").write_bytes(raw)
     cli("spatial-solve", "thermal.json", "--worker", str(worker), "--output", "thermal-result.json")
     temperatures = [row["temperature_K"] for row in json.loads((folder/"thermal-result.json").read_bytes())["nodes"]]
-    if len(raw) <= 1048576 or not np.allclose(temperatures, [305, 302.5, 300], rtol=0, atol=1e-7):
+    if len(raw) <= 16 * 1048576 or not np.allclose(temperatures, [305, 302.5, 300], rtol=0, atol=1e-7):
         raise ValueError("release_large_json_solve")
 
     edited = cli("project-edit", "input.fcst", "edited.fcst", "power_W", "0", str(correct), "--revision", "0")

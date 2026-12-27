@@ -510,7 +510,7 @@ Pressure-dependent tables, variable composites, active layering, advection and
 dynamic geometry remain held. Curved and finite-element bodies have geometry
 export support. Their native thermal reconstruction, contacts, radiation and case
 settings remain open. Use repeated `--handle` arguments to select bodies when the complete
-selection exceeds the 16 MiB thermal JSON input limit.
+selection exceeds the 1 GiB thermal JSON input limit.
 The owned DWG reader and the FCST worker require no vendor runtime or license.
 
 Add `--source-node-ids` to require complete saved primary `RcNode` attachments

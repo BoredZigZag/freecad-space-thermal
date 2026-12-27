@@ -52,7 +52,7 @@ results retain their original model binding after an edit; live access uses the
 store's dependency/invalidation guard.
 
 The joint supported budget is 4096 vertices, 4096 cells, 64 times, 16 frames,
-1 MiB JSON, 64 MiB per array/member and 256 MiB per package (2048 members).
+1 MiB per descriptor, 1 GiB per solver input or array member and 5 GiB per package (2048 members).
 These bounds apply together: the JSON limit may reject a full nominal grid.
 The acceptance driver measures a 128-vertex/64-cell representative fixture and
 tests oversized logical arrays before reads. This is not the later 100,000-node

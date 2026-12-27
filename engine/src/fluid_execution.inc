@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Native execution JSON adapter using the shared bounded codec.
 namespace {
-template<class Evaluate> std::string fluid_request(std::string_view input, Evaluate evaluate) {
+template<class Evaluate> std::string fluid_request(Parser& input, Evaluate evaluate) {
   try {
-    if (input.size()>1048576) fail("input_limit");
-    const auto request=Parser{input}.parse();
+    const auto [request,digest]=solver_request(input);
     if (!request.has("schema_version")) fail("schema");
     if (request.at("schema_version").num()!=1) fail("version");
     auto result=evaluate(request);
@@ -12,7 +11,7 @@ template<class Evaluate> std::string fluid_request(std::string_view input, Evalu
     result.emplace("schema_version",J(1.0));
     result.emplace("execution_mode",J("fcst_native"));
     result.emplace("source_revision",J(thermal::thermal_backend_capabilities().source_revision));
-    result.emplace("input_sha256",J(thermal::thermal_digest(input)));
+    result.emplace("input_sha256",J(digest));
     return dump(J(std::move(result)));
   } catch (const thermal::Error& e) { return dump(J(J::O{{"status",J("failed")},{"code",J(e.code)}})); }
     catch (const Error& e) { return dump(J(J::O{{"status",J("failed")},{"code",J(e.code)}})); }
@@ -57,7 +56,8 @@ fluid::VesselProperties read_vessel_properties(const J& props) {
 }
 }
 
-std::string fluid::inspect_duct(std::string_view input) {
+namespace fluid {
+static std::string inspect_duct_json(Parser input) {
   return fluid_request(input,[](const J& request) {
     execution_keys(request,{"schema_version","length_m","area_m2","hydraulic_diameter_m","darcy_friction_factor",
       "mass_flow_kg_s","outlet_pressure_Pa","inlet_temperature_K","gas_constant_J_kg_K","gamma","positions_m"});
@@ -77,7 +77,7 @@ std::string fluid::inspect_duct(std::string_view input) {
   });
 }
 
-std::string fluid::inspect_heated_stream(std::string_view input) {
+static std::string inspect_heated_stream_json(Parser input) {
   return fluid_request(input,[](const J& request) {
     execution_keys(request,{"schema_version","saturation","mass_flow_kg_s","inlet_enthalpy_J_kg","segment_heat_W"});
     const auto& v=request.at("saturation");
@@ -102,7 +102,7 @@ std::string fluid::inspect_heated_stream(std::string_view input) {
   });
 }
 
-std::string fluid::inspect_heat_pipe(std::string_view input) {
+static std::string inspect_heat_pipe_json(Parser input) {
   return fluid_request(input,[](const J& request) {
     execution_keys(request,{"schema_version","length_m","evaporator_length_m","condenser_length_m","evaporator_elevation_m",
       "capillary_head_Pa","liquid_density_kg_m3","gravity_m_s2","liquid_loss_Pa_W_m","vapor_loss_Pa_W_m","heat_load_W"});
@@ -114,7 +114,7 @@ std::string fluid::inspect_heat_pipe(std::string_view input) {
   });
 }
 
-std::string fluid::inspect_grooved_heat_pipe(std::string_view input) {
+static std::string inspect_grooved_heat_pipe_json(Parser input) {
   return fluid_request(input,[](const J& r) {
     execution_keys(r,{"schema_version","length_m","evaporator_length_m","condenser_length_m",
       "evaporator_end_rise_m","vapor_core_diameter_m","groove_count","groove_width_m","groove_depth_m",
@@ -149,7 +149,7 @@ std::string fluid::inspect_grooved_heat_pipe(std::string_view input) {
   });
 }
 
-std::string fluid::inspect_vessel(std::string_view input) {
+static std::string inspect_vessel_json(Parser input) {
   return fluid_request(input,[](const J& request) {
     execution_keys(request,{"schema_version","volume_m3","initial_mass_kg","initial_internal_energy_J",
       "initial_wall_temperature_K","wall_capacity_J_K","wall_conductance_W_K","maximum_step_s","properties","schedule"});
@@ -172,7 +172,7 @@ std::string fluid::inspect_vessel(std::string_view input) {
   });
 }
 
-std::string fluid::inspect_vessel_network(std::string_view input) {
+static std::string inspect_vessel_network_json(Parser input) {
   return fluid_request(input,[](const J& request) {
     execution_keys(request,{"schema_version","maximum_step_s","properties","vessels","links","schedule"});
     const auto step=request.at("maximum_step_s").num();
@@ -218,7 +218,7 @@ std::string fluid::inspect_vessel_network(std::string_view input) {
   });
 }
 
-std::string fluid::inspect_heat_pipe_transient(std::string_view input) {
+static std::string inspect_heat_pipe_transient_json(Parser input) {
   return fluid_request(input,[](const J& request) {
     execution_keys(request,{"schema_version","hydraulics","condenser_temperature_K","initial_temperature_K","startup_temperature_K",
       "evaporator_capacity_J_K","passive_conductance_W_K","latent_conductance_W_K","latent_heat_J_kg","fluid_mass_kg",
@@ -249,3 +249,11 @@ std::string fluid::inspect_heat_pipe_transient(std::string_view input) {
     return J::O{{"samples",J(rows(result.samples))},{"events",J(rows(result.events))},{"capillary_limit_W",J(result.capillary_limit)}};
   });
 }
+std::string inspect_duct(std::string_view input) { return inspect_duct_json(Parser{input}); }
+std::string inspect_heated_stream(std::string_view input) { return inspect_heated_stream_json(Parser{input}); }
+std::string inspect_vessel(std::string_view input) { return inspect_vessel_json(Parser{input}); }
+std::string inspect_vessel_network(std::string_view input) { return inspect_vessel_network_json(Parser{input}); }
+std::string inspect_heat_pipe(std::string_view input) { return inspect_heat_pipe_json(Parser{input}); }
+std::string inspect_grooved_heat_pipe(std::string_view input) { return inspect_grooved_heat_pipe_json(Parser{input}); }
+std::string inspect_heat_pipe_transient(std::string_view input) { return inspect_heat_pipe_transient_json(Parser{input}); }
+} // namespace fluid

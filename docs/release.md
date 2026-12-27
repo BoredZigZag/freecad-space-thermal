@@ -59,17 +59,25 @@ timing, memory and error curves. Hosted timings are observations only.
 
 ## JSON file limits
 
-Model snapshots and thermal solver JSON now accept **16 MiB (16,777,216
-bytes)** per document. For a steady or transient solve, the complete
-request must fit, including any case settings and time samples. Use
-`fcst spatial-solve thermal.json --worker bin/fcst-worker.exe --output result.json`
-for a prepared thermal input. The same limit applies to the FreeCAD
-spatial input reader and the native thermal worker.
+Each model snapshot, complete solver request and individual project artifact
+can occupy **1 GiB (1,073,741,824 bytes)**. Project members including the
+manifest can total **5 GiB (5,368,709,120 bytes)** before compression.
+Control messages and manifests are limited to **1 MiB (1,048,576 bytes)**.
+The framed worker protocol keeps its separate 64 KiB frame bound.
 
-The release checks pass valid documents at exactly 16 MiB and reject
-one extra whitespace byte. They also solve a thermal file with more than
-1 MiB of model content through the CLI. General contract messages and
-manifests keep their 1 MiB cap. The worker frame cap remains 64 KiB.
+Use `fcst spatial-solve thermal.json --worker bin/fcst-worker.exe --output result.json`
+for a prepared thermal input. Streaming readers process 64 KiB chunks and
+reject excess bytes, including whitespace. Depth 64, 8,388,608 values and
+1 MiB per string or numeric token bound decoding. Decoded model values,
+numerical arrays and solver workspace still need memory. A file within
+the byte limit may exceed these limits or the solver's own capacity.
+
+The release workflow checks the exact JSON limits and one extra byte,
+an unpadded thermal solve over 16 MiB, a 1 GiB artifact round trip and
+the aggregate size boundary. It limits peak per-process private commit
+for the synthetic boundary probe to 512 MiB. To also write and reopen a
+full 5 GiB ZIP64 project on a machine with sufficient temporary disk, run
+`python tools/release_capacity.py bin/fcst-worker.exe --full-archive`.
 
 ## Edit and solve a large steady network
 
@@ -113,7 +121,7 @@ values per node and two uint32 endpoints plus one binary64 per link.
 At full capacity this is 20,800,016 bytes. The worker returns `FCSTSOL1`
 and one binary64 temperature per node. The application checks every
 balance before accepting a result for the current revision. Sparse LU
-fill limits still apply to graphs with different connectivity. The 256 MiB
+fill limits still apply to graphs with different connectivity. The 5 GiB
 project budget stays in force. Each distinct
 edited mesh is retained for undo and counts toward that project budget.
 

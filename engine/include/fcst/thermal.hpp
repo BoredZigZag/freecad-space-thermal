@@ -129,6 +129,7 @@ class Model {
   double storage_change(std::size_t node, double from, double to) const;
  private:
   explicit Model(Data data);
+  friend struct JsonReader;
   friend Model load(std::string_view input);
   const Data data_;
 };

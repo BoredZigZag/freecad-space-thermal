@@ -3,11 +3,12 @@
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 import uuid
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from fcst_contracts import BUNDLE, ContractError, loads, MAX_BYTES, MAX_MODEL_BYTES
-from fcst_app.persistence import PersistenceError, encode, reject
+from fcst_app.persistence import PersistenceError, document, encode, reject
 from . import review
 from .icons import icon
 from .forms import Pages, StructuredField
@@ -208,12 +209,12 @@ class NativeJob(QtCore.QObject):
                                         session.read_artifact) if session.case_id else None
             self.flag, self.input = review.request(self.model, session.options, session.case_id, session.thermal_input,
                                                    read_mesh=session.read_artifact, mission=mission)
-        self.json_limit = MAX_MODEL_BYTES if self.flag in ("--thermal-steady", "--thermal-transient") else MAX_BYTES
-        self.request_bytes = self.input if self.network is not None else encode(self.input)
+        self.json_limit = MAX_BYTES if self.flag == "--thermal-sparse-steady" else MAX_MODEL_BYTES
+        self.request_bytes = self.input if self.network is not None else document(self.input, self.json_limit)
         if self.network is None and len(self.request_bytes) > self.json_limit:
             reject("input_limit")
         self.worker_hash = sha256(self.worker.read_bytes()).hexdigest()
-        self.id = str(uuid.uuid4()); self.state = 'queued'; self.output = bytearray(); self.error_bytes = 0
+        self.id = str(uuid.uuid4()); self.state = 'queued'; self.output = SpooledTemporaryFile(max_size=8 << 20); self.error_bytes = 0
         session.store.db.execute('CREATE TABLE IF NOT EXISTS host_runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, revision INTEGER NOT NULL, worker_sha256 TEXT NOT NULL)')
         # An abandoned operational run can never publish after restart.
         session.store.db.execute("UPDATE host_runs SET state='interrupted' WHERE state IN ('queued','running')")
@@ -225,6 +226,8 @@ class NativeJob(QtCore.QObject):
         env.insert('PATH',str(self.worker.parent)); env.insert('OMP_NUM_THREADS','1')
         self.process.setProcessEnvironment(env)
         self.process.setWorkingDirectory(str(session.workspace))
+        self.sent = 0
+        self.process.bytesWritten.connect(self.pump)
         self.process.started.connect(self.started)
         self.process.readyReadStandardOutput.connect(self.read_output)
         self.process.readyReadStandardError.connect(self.read_error)
@@ -236,6 +239,8 @@ class NativeJob(QtCore.QObject):
 
     def update(self, state):
         self.state = state
+        if state not in ('queued','running'):
+            self.output.close()
         if not self.session.closed:
             self.session.store.db.execute('UPDATE host_runs SET state=? WHERE id=?',(state,self.id))
         self.changed.emit(state)
@@ -248,12 +253,30 @@ class NativeJob(QtCore.QObject):
         if self.state != 'queued': return
         self.update('running')
         if self.state != 'running': return
-        self.process.write(self.request_bytes)
-        self.process.closeWriteChannel()
+        self.pump()
+
+    def pump(self, *_):
+        if self.state != 'running' or self.sent >= len(self.request_bytes):
+            return
+        while self.process.bytesToWrite() < 262144 and self.sent < len(self.request_bytes):
+            size = self.process.write(self.request_bytes[self.sent:self.sent+65536])
+            if size <= 0:
+                self.stop("failed")
+                return
+            self.sent += size
+        if self.sent == len(self.request_bytes):
+            self.process.closeWriteChannel()
 
     def read_output(self):
-        self.output.extend(bytes(self.process.readAllStandardOutput()))
-        if len(self.output)>self.json_limit: self.stop('output_limit')
+        if self.output.closed: return
+        while self.process.bytesAvailable():
+            block = bytes(self.process.read(65536))
+            if not block:
+                break
+            if self.output.tell()+len(block)>self.json_limit:
+                self.stop('output_limit')
+                return
+            self.output.write(block)
 
     def read_error(self):
         self.error_bytes += len(bytes(self.process.readAllStandardError()))
@@ -268,13 +291,14 @@ class NativeJob(QtCore.QObject):
         if code != 0 or self.error_bytes:
             self.update('failed'); return
         try:
+            self.output.seek(0)
             if sha256(self.worker.read_bytes()).hexdigest()!=self.worker_hash:reject('worker_changed')
             if self.network is not None:
                 if self.session.network is not self.network or self.session.diverged:
                     reject("stale_result")
-                self.network.attach(self.session.store, bytes(self.output), self.worker_hash)
+                self.network.attach(self.session.store, self.output.read(self.json_limit), self.worker_hash)
             else:
-                value = loads(bytes(self.output), max_bytes=self.json_limit)
+                value = loads(self.output, max_bytes=self.json_limit)
                 result_id = review.attach_result(self.session.store,value,self.model,self.input,self.worker_hash)
                 self.session.load_result(result_id)
             self.update('succeeded')

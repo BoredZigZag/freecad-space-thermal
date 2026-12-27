@@ -41,7 +41,7 @@ discarded by this launcher. Status queries page at most 64 events. A separate at
 acknowledgement with its outgoing stream. Only that acknowledgement enters the
 transcript, avoiding two-writer sequence races. A cancellation request alone does
 not imply completion; success can win a cancellation race. Defaults are 60 seconds
-wall time, two seconds cancellation grace, 256 MiB tree memory and 64 MiB total
+wall time, two seconds cancellation grace, 256 MiB tree memory and 1 GiB total
 checkpoint/result/query output. These limits are persisted per attempt. A missed
 cancellation deadline terminates the tree and records `cancelled` with an explicit
 termination reason; a wall timeout fails the attempt.

@@ -64,7 +64,7 @@ def check(folder):
     malformed = [b"", b"\xff", b"{}", b"[" * 512 + b"]" * 512,
                  b'{"contract_version":"1.0.0","contract_version":"1.0.0"}',
                  b'{"contract_version":"1.0.0","model":1e99999}', b" " * 1048577,
-                 fixture.ljust(16 * 1024 * 1024 + 1)]
+                 b'{"x":"' + b'a' * (1048576 + 1) + b'"}']
     malformed.extend(fixture[:length] for length in (1, 31, len(fixture) // 2, len(fixture) - 2))
     for index, raw in enumerate([fixture, *malformed]):
         result = subprocess.run([str(worker), "--thermal-prepare"], input=raw, cwd=worker.parent,

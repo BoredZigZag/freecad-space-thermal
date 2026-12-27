@@ -38,9 +38,13 @@ tests, bounded application solve and inspection receipts,
 CI measurements, outgoing history, approved identities and final PR text.
 Keep raw networks, native field dumps, project files and installation logs local.
 The candidate workflow must edit, solve and reopen the full network through
-the CLI, run both parser corpora and check the 16 MiB model and thermal
-JSON boundary while preserving the 1 MiB message bound. Installed host checks must verify an
-edit, solve, save, reopen, invalidation and undo above the JSON limit.
+the CLI and run both parser corpora. Run tools/release_capacity.py for the
+1 GiB streamed model, solver and member limits, 5 GiB uncompressed package
+total and 1 MiB control limit. Verify exact and one-byte-over boundaries,
+chunk integrity and peak private memory. Use --full-archive for the full
+ZIP64 round trip. Scan scalar receipts and keep generated data local.
+Installed host checks must verify an edit, solve, save, reopen, invalidation
+and undo above 1 MiB.
 
 For WP-16.1 through WP-16.3, TST-021 covers the exact plan, requirement
 tables, validation changes, GitHub issue and Project fields, PR prose and

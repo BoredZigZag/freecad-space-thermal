@@ -12,9 +12,10 @@ import subprocess
 from tempfile import TemporaryFile
 from time import monotonic
 
-from fcst_contracts import MAX_BYTES, MAX_MODEL_BYTES, loads_model
-from .persistence import encode, loads, reject, semantic_hash
+from fcst_contracts import MAX_BYTES, MAX_MODEL_BYTES
+from .persistence import document, encode, loads, reject, semantic_hash
 from .process_limits import WorkerLimits
+from .bulk import read_member
 
 
 def digest(data):
@@ -23,14 +24,19 @@ def digest(data):
 
 def read_json(path, expected=None, *, limit=MAX_BYTES):
     with Path(path).open("rb") as stream:
-        raw = stream.read(limit + 1)
-    if len(raw) > limit or (expected is not None and digest(raw) != expected):
-        reject("campaign_artifact")
-    return loads(raw, max_bytes=limit)
+        size = os.fstat(stream.fileno()).st_size
+        if size > limit:
+            reject("campaign_artifact")
+        if expected is None:
+            return loads(stream, max_bytes=limit)
+        raw = read_member(stream, size)
+        if digest(raw) != expected:
+            reject("campaign_artifact")
+        return loads(raw, max_bytes=limit)
 
 
 def write_json(path, value):
-    raw = encode(value)
+    raw = document(value)
     with path.open("xb") as stream:
         stream.write(raw)
     return digest(raw)
@@ -257,12 +263,12 @@ def run_worker(worker, mode, raw, timeout, memory_mb, limit):
                 limits = WorkerLimits(process, memory_mb)
                 process.wait(timeout)
                 output.seek(0)
-                result = output.read(limit + 1)
-                if len(result) > limit:
+                size = os.fstat(output.fileno()).st_size
+                if size > limit:
                     return {"status": "failed", "code": "campaign_artifact_budget"}
-                if not result:
+                if not size:
                     return {"status": "failed", "code": "worker_exit"}
-                value = loads_model(result)
+                value = loads(output, max_bytes=limit)
                 if value.get("status") != ("failed" if process.returncode else "passed"):
                     return {"status": "failed", "code": "worker_exit"}
                 return value
@@ -282,7 +288,7 @@ def run_campaign(thermal_input, spec, directory, worker, *, transient=None):
     jobs, matrix = schedule(thermal_input, spec)
     powers = {case: case_power(thermal_input, case, transient) for case in {item[2] for item in jobs}}
     budget = spec["budget"]
-    if len(encode(thermal_input)) > MAX_MODEL_BYTES or len(encode(spec)) > MAX_BYTES:
+    if len(document(thermal_input)) > MAX_MODEL_BYTES or len(encode(spec)) > MAX_BYTES:
         reject("campaign_size")
     worker_hash = digest(worker.read_bytes())
     source = thermal_input["model"]
@@ -294,7 +300,7 @@ def run_campaign(thermal_input, spec, directory, worker, *, transient=None):
     records = []
     for index, (name, values, case_id) in enumerate(jobs):
         envelope, request = build_request(thermal_input, spec["parameters"], values, case_id, transient, powers[case_id])
-        raw = encode(request)
+        raw = document(request)
         remaining -= len(raw)
         if len(raw) > MAX_MODEL_BYTES or remaining <= 0:
             reject("campaign_artifact_budget")
@@ -307,7 +313,7 @@ def run_campaign(thermal_input, spec, directory, worker, *, transient=None):
             result = run_worker(worker, mode, raw, timeout, budget["memory_mb"], min(remaining, MAX_MODEL_BYTES))
         if result.get("status") == "passed" and result.get("model_hash") != snapshot_hash:
             reject("campaign_result_binding")
-        remaining -= len(encode(result))
+        remaining -= len(document(result))
         if remaining < 0:
             reject("campaign_artifact_budget")
         request_hash = write_json(directory / (run_id + "-input.json"), request)

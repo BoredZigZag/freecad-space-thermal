@@ -64,6 +64,17 @@ def report_file(reports, name, candidate, field):
     return matches[0][field]
 
 
+def check_capacity(capacity):
+    if (not isinstance(capacity, dict)
+            or [capacity.get(k) for k in ("model", "member", "package", "message")]
+            != [1 << 30, 1 << 30, 5 << 30, 1 << 20]
+            or type(capacity.get("roundtrip_bytes")) is not int
+            or not 1 << 30 < capacity["roundtrip_bytes"] <= 5 << 30
+            or type(capacity.get("peak_commit_bytes")) is not int
+            or not 0 < capacity["peak_commit_bytes"] <= 512 << 20):
+        raise ValueError("release_capacity_limit")
+
+
 def performance_holds(data, candidate, worker, policy):
     if (data["candidate"], data["worker_sha256"], data["workload_sha256"]) != (
             candidate, worker, digest((ROOT / "engine/tests/release_subject.cpp").read_bytes())):
@@ -75,7 +86,8 @@ def performance_holds(data, candidate, worker, policy):
     reference = load(ROOT / policy["reference_hardware"])["hardware"]
     review = data["review"]
     app = data.get("application", {})
-    if (data["schema_version"] != 3 or data.get("model_json_limit_bytes") != 16 * 1024 * 1024
+    check_capacity(data.get("capacity"))
+    if (data["schema_version"] != 4
             or app.get("worker_sha256") != worker
             or app.get("input_sha256") != policy["network_sha256"] or app.get("input_bytes") != 20800016
             or app.get("revision") != 1 or type(app.get("maximum_error_K")) not in (int, float)

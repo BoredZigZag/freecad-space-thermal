@@ -1274,3 +1274,23 @@ Median time fell from 381.95 ms (361.32–465.88) to 130.45 ms (122.05–227.24)
 This isolates store reads and list preparation. It excludes Qt layout and
 does not establish a hosted speedup. The installed host gains a required
 editor case. Numerical workloads and the timing baseline are unchanged.
+
+### WP-19 streaming and project capacity
+
+[Foundation run 52039540908](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52039540908)
+used cold caches and queued for 3 s. Unit tests (106 s), Debug (673 s),
+aggregation (26 s) and gaps (5 s) took 810 s. Release ran concurrently
+for 441 s. With three Debug and two Release jobs on four logical CPUs
+the drivers took 610.906 and 323.656 s. Debug radiation led at 314.547 s
+(312.875 CPU s). The earlier fixture optimization failed the frozen
+workload check and remains reverted.
+
+Keep the new GiB boundary probes in the parallel Windows candidate
+workflow so they do not extend the Debug path. Reusing a private file
+and replacing its prefix avoids writing three additional GiB of padding.
+The hosted gate opens a 1 GiB member and checks the aggregate limit
+before decompression. A separate local full run reopened 5,368,709,120
+uncompressed bytes including the manifest. The private commit check
+covers the boundary generator and workers. Memory-mapped data and
+fully populated model graphs have different memory costs. No numerical
+criteria, repetitions, timing baselines or publication checks changed.

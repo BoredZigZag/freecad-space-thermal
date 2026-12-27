@@ -298,6 +298,8 @@
     "test_release.ReleaseTests.test_sparse_network_input_boundaries",
     "test_release.ReleaseTests.test_sparse_network_result_and_revision",
     "test_release.ReleaseTests.test_sparse_review_pages_and_stale_field",
+    "test_release.ReleaseTests.test_streamed_artifact_archive_and_sqlite_integrity",
+    "test_release.ReleaseTests.test_streamed_json_tokens_and_guardrails",
     "test_release.ReleaseTests.test_subdivision_evidence_binds_both_windows_profiles",
     "test_release.ReleaseTests.test_successful_upgrade_exercises_both_installations_and_uninstalls",
     "test_sinda.SindaTests.test_collisions_missing_references_bad_units_and_invalid_node_capacity_fail",

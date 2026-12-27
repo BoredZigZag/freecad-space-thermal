@@ -46,10 +46,16 @@ int main(int argc, char* argv[]) {
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) == -1) return 2;
 #endif
-    const bool model_input = (operation == "--contract" && std::string_view(argv[2]) == "model") ||
-        operation == "--thermal-prepare" || operation == "--thermal-steady" ||
-        operation == "--thermal-transient" || operation == "--spatial-evaluate";
-    const auto limit = model_input ? fcst::model_json_bytes : fcst::message_json_bytes;
+    if (argc == 2 || std::string_view(argv[2]) == "model") {
+      auto result=fcst::inspect_model_stream(operation,std::cin);
+      if (result.size()>fcst::model_json_bytes) {
+        std::cout << R"({"status":"failed","code":"output_limit"})" << '\n';
+        return 1;
+      }
+      std::cout << result << '\n';
+      return result.find("\"status\":\"passed\"")!=std::string::npos ? 0 : 1;
+    }
+    const auto limit = fcst::message_json_bytes;
     // Keep one byte beyond the limit so a valid prefix can never pass as a complete input.
     std::string input;
     std::array<char, 16384> block{};
@@ -58,23 +64,11 @@ int main(int argc, char* argv[]) {
       std::cin.read(block.data(), static_cast<std::streamsize>(count));
       input.append(block.data(), static_cast<std::size_t>(std::cin.gcount()));
     }
-    if (std::cin.bad() || (model_input && input.size() > limit)) {
+    if (std::cin.bad() || input.size() > limit) {
       std::cout << R"({"status":"failed","code":"invalid_json"})" << '\n';
       return 1;
     }
-    auto result = argc == 2 ? (operation == "--spatial-evaluate" ? fcst::spatial::inspect(input) :
-      operation == "--radiation-evaluate" || operation == "--radiation-steady" ? fcst::radiation::inspect(input,operation == "--radiation-steady") :
-      operation == "--radiation-beam" ? fcst::radiation::inspect_beam(input) :
-      operation == "--fluid-duct" ? fcst::fluid::inspect_duct(input) :
-      operation == "--fluid-heated-stream" ? fcst::fluid::inspect_heated_stream(input) :
-      operation == "--fluid-vessel" ? fcst::fluid::inspect_vessel(input) :
-      operation == "--fluid-vessel-network" ? fcst::fluid::inspect_vessel_network(input) :
-      operation == "--heat-pipe-capillary" ? fcst::fluid::inspect_heat_pipe(input) :
-      operation == "--heat-pipe-grooved" ? fcst::fluid::inspect_grooved_heat_pipe(input) :
-      operation == "--heat-pipe-transient" ? fcst::fluid::inspect_heat_pipe_transient(input) :
-      operation == "--environment-transient" ? fcst::environment::inspect(input) :
-      operation == "--thermal-transient" ? fcst::thermal::inspect_transient(input) :
-      operation == "--thermal-steady" ? fcst::thermal::inspect_steady(input) : fcst::thermal::inspect(input)) : fcst::inspect_contract(argv[2], input);
+    auto result = fcst::inspect_contract(argv[2], input);
     std::cout << result << '\n';
     return result.find("\"status\":\"passed\"") != std::string::npos ? 0 : 1;
   }

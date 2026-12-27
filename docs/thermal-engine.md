@@ -18,7 +18,7 @@ stays unchanged. The generated
 
 Replace `model` with a complete model-v1 object. An executable synthetic example
 is [material-network.json](../tests/fixtures/thermal/material-network.json).
-Input is strict UTF-8 JSON, at most 16 MiB and 64 levels deep, with duplicate keys,
+Input is strict UTF-8 JSON, at most 1 GiB and 64 levels deep, with duplicate keys,
 unknown fields, invalid units, nonfinite values and invalid references rejected.
 The standalone worker accepts this envelope on stdin with `--thermal-prepare`.
 Its bounded JSON output reports preparation status, hashes, equation indexes,

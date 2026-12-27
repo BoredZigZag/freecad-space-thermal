@@ -8,6 +8,7 @@ import re
 import uuid
 
 from .persistence import reject
+from .bulk import MEMBER_LIMIT, Mapped
 
 LAYOUT = {
     "index/node_uuid": ("u1", "1"), "time": ("<f8", "s"),
@@ -89,6 +90,9 @@ def _validate(file, max_bytes):
     if identity.ndim != 2 or identity.shape[1] != 16:
         reject("hdf5_shape")
     count = identity.shape[0]
+    # UUID validation builds a Python uniqueness index, independent of numeric storage.
+    if count > 1 << 20:
+        reject("hdf5_limit")
     if role == "result":
         times = datasets["time"]
         if times.ndim != 1:
@@ -104,7 +108,9 @@ def _validate(file, max_bytes):
         if "normals" in datasets and datasets["normals"].shape != (count, 3):
             reject("hdf5_shape")
     arrays = {name: dataset[...] for name, dataset in datasets.items()}
-    if any(not np.isfinite(array).all() for array in arrays.values()):
+    if any(not np.isfinite(array.ravel()[start:start+65536]).all()
+           for array in arrays.values() if array.dtype.kind == "f"
+           for start in range(0, array.size, 65536)):
         reject("hdf5_nonfinite")
     identities = [bytes(row) for row in arrays[id_name]]
     if len(set(identities)) != count or any(uuid.UUID(bytes=b).variant != uuid.RFC_4122 or uuid.UUID(bytes=b).version not in range(1, 6) for b in identities):
@@ -124,18 +130,18 @@ def _validate(file, max_bytes):
     return {"role": role, "semantic_hash": digest, "arrays": arrays}
 
 
-def read_arrays(data, max_bytes=64 * 1024 * 1024):
+def read_arrays(data, max_bytes=MEMBER_LIMIT):
     h5py, _ = libraries()
     if len(data) > max_bytes:
         reject("hdf5_limit")
     try:
-        with h5py.File(io.BytesIO(data), "r") as file:
+        with h5py.File(data if isinstance(data, Mapped) else io.BytesIO(data), "r") as file:
             return _validate(file, max_bytes)
     except (OSError, TypeError, RuntimeError, KeyError):
         reject("hdf5_contract")
 
 
-def validate_arrays(data, max_bytes=64 * 1024 * 1024):
+def validate_arrays(data, max_bytes=MEMBER_LIMIT):
     result = read_arrays(data, max_bytes)
     metadata = {"role": result["role"], "semantic_hash": result["semantic_hash"]}
     if result["role"] == "result":
@@ -148,15 +154,17 @@ def validate_arrays(data, max_bytes=64 * 1024 * 1024):
 def write_arrays(role, semantic_hash, arrays):
     h5py, np = libraries()
     output = io.BytesIO()
+    remaining = MEMBER_LIMIT
     with h5py.File(output, "w") as file:
         file.attrs.update(contract_version="1.0.0", semantic_hash=semantic_hash, artifact_role=role)
         for name, values in arrays.items():
             if name not in LAYOUT:
                 reject("hdf5_contract")
             source = np.asarray(values)
-            if source.dtype.kind not in "uif" or source.ndim not in (1, 2) or source.size > 8 * 1024 * 1024 or 0 in source.shape:
+            if source.dtype.kind not in "uif" or source.ndim not in (1, 2) or source.size * np.dtype(LAYOUT[name][0]).itemsize > remaining or 0 in source.shape:
                 reject("hdf5_limit")
-            target = source.astype(LAYOUT[name][0])
+            target = source.astype(LAYOUT[name][0], copy=False)
+            remaining -= target.nbytes
             if not np.array_equal(source, target):
                 reject("hdf5_range")
             chunks = tuple(min(n, 256 if i == 0 else 1024) for i, n in enumerate(target.shape))

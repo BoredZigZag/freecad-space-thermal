@@ -17,17 +17,65 @@ from release_candidate import lifecycle
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_streamed_json_tokens_and_guardrails(self):
+        from fcst_contracts import ContractError, loads_model, loads
+        from fcst_contracts.streaming import BLOCK, TOKEN_LIMIT
+
+        class Fragments(BytesIO):
+            def read(self, size=-1):
+                if not 0 < size <= BLOCK:
+                    raise AssertionError("unbounded read")
+                return super().read(min(size, 3))
+
+        raw = b'{"k":[true,false,null,1.23e-2,-4,"abc\\\\d","\x5cuD83D\x5cuDE80","\xc2\xb5"]}'
+        for prefix in range(3):
+            self.assertEqual(loads_model(Fragments(b" "*prefix + raw)), loads(raw))
+        for bad in (b'{"k":1,"\\u006b":2}', b'[4,]', b'[true]false', b'"\\udfff"', b'"\xc0\x80"',
+                    b'1e-999', b'1e400', b'01', b'1.', b'{"k":}', b'['*65 + b'0' + b']'*65):
+            with self.assertRaises(ContractError):
+                loads_model(Fragments(bad))
+        with self.assertRaises(ContractError):
+            loads_model(BytesIO(b'"' + b'x'*(TOKEN_LIMIT+1) + b'"'))
+        with self.assertRaises(ContractError):
+            loads(BytesIO(b'{}' + b' '*(1 << 20)))
+
+    def test_streamed_artifact_archive_and_sqlite_integrity(self):
+        from fcst_app import bulk
+        from fcst_app.persistence import Limits, Package, PersistenceError, save_package
+        from fcst_app.store import ProjectStore
+        from fcst_host.review import new_model, uid
+        self.assertEqual((Limits.item_bytes, Limits.total_bytes), (1 << 30, 5 << 30))
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"large.fcst"
+            name = "sources/model.bin"
+            raw = bytes(bulk.INLINE) + b"end"
+            package = Package.create(new_model(), [(uid(15), "source_original", name, raw, [])])
+            save_package(package, path)
+            opened = Package.open(path)
+            self.assertIsInstance(opened.files[name], bulk.Mapped)
+            self.assertEqual(opened.files[name], raw)
+            with ProjectStore.create(Path(folder)/"project.db", package=opened) as store:
+                self.assertEqual(store.export_package().files[name], raw)
+                store.save(path)
+                self.assertEqual(Package.open(path).files[name], raw)
+                self.assertEqual(Package.open(path.with_name("large.fcst.previous")).files[name], raw)
+                store.db.execute("UPDATE bulk_parts SET data=? WHERE seq=8", (b"bad",))
+                with self.assertRaisesRegex(PersistenceError, "artifact_integrity"):
+                    store.export_package()
+            with self.assertRaisesRegex(PersistenceError, "package_limit"):
+                Package.open(path, limits=Limits(total_bytes=len(raw)))
+
     def test_model_json_limit_and_edit_history(self):
         from fcst_contracts import ContractError, MAX_BYTES, MAX_MODEL_BYTES, inspect, loads, loads_model
         from fcst_app.persistence import Package, encode, semantic_hash
         from fcst_app.store import ProjectStore
         from fcst_host import review
 
-        self.assertEqual((MAX_BYTES, MAX_MODEL_BYTES), (1048576, 16777216))
+        self.assertEqual((MAX_BYTES, MAX_MODEL_BYTES), (1048576, 1073741824))
         model = review.example_model()
-        raw = encode(model).ljust(MAX_MODEL_BYTES)
+        raw = encode(model).ljust(16 * MAX_BYTES)
         self.assertEqual(inspect("model", raw)["status"], "passed")
-        self.assertEqual(inspect("model", raw + b" ")["code"], "invalid_json")
+        self.assertEqual(inspect("model", raw + b" ")["status"], "passed")
         self.assertEqual(loads(b"{}".ljust(MAX_BYTES)), {})
         with self.assertRaises(ContractError):
             loads(b"{}".ljust(MAX_BYTES+1))
@@ -186,8 +234,9 @@ class ReleaseTests(unittest.TestCase):
         policy = load(POLICY)
         candidate, worker = "a" * 40, "b" * 64
         reference = load(ROOT / policy["reference_hardware"])["hardware"]
-        data = dict(schema_version=3, candidate=candidate, worker_sha256=worker, subject_sha256="c"*64,
-                    model_json_limit_bytes=16777216,
+        data = dict(schema_version=4, candidate=candidate, worker_sha256=worker, subject_sha256="c"*64,
+                    capacity=dict(model=1<<30, member=1<<30, package=5<<30, message=1<<20,
+                                  roundtrip_bytes=(1<<30)+1024, peak_commit_bytes=512<<20),
                     application=dict(worker_sha256=worker, input_bytes=20800016, revision=1,
                                      input_sha256=policy["network_sha256"], maximum_error_K=1e-8,
                                      solve_seconds=60, inspection_seconds=5, paging_seconds=1),
@@ -206,7 +255,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(performance_holds(held, candidate, worker, policy),
                          ["reference_hardware", "inspection", "ui_acknowledgement", "large_application_paging"])
         for change in [dict(sparse=dict(data["sparse"], candidate="c"*40)),
-                       dict(model_json_limit_bytes=1048576), dict(application={}),
+                       dict(capacity={}), dict(capacity=dict(data["capacity"], model=16<<20)),
+                       dict(capacity=dict(data["capacity"], peak_commit_bytes=(512<<20)+1)),
+                       dict(application={}),
                        dict(application=dict(data["application"], worker_sha256="d"*64)),
                        dict(application=dict(data["application"], maximum_error_K=2e-8)),
                        dict(review=dict(data["review"], pages={"nodes":98,"links":976})),

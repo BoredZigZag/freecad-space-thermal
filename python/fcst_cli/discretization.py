@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from fcst_contracts import MAX_MODEL_BYTES, loads, loads_model
 from fcst_app.discretization import plate, brick, fd_rod, read_input
-from fcst_app.persistence import encode, read_bounded, reject, PersistenceError
+from fcst_app.persistence import document, encode, read_bounded, reject, PersistenceError
 
 
 def parsers(commands):
@@ -47,7 +47,8 @@ def _execute(args):
         from fcst_host.review import new_model
         doc=loads(read_bounded(args.recipe,131072))
         if args.fem:
-            value=read_input(loads_model(read_bounded(args.fem,MAX_MODEL_BYTES)))
+            with args.fem.open("rb") as stream:
+                value=read_input(loads_model(stream))
             ref=assembly.mesh_ref(value['model'])
             package=Package.create(value['model'],[(str(uuid.uuid4()),'conduction_input',
                                   ref['path'],assignment_payload(value),[])])
@@ -89,7 +90,7 @@ def _execute(args):
         else:
             if args.topology:reject('unsupported_element')
             value=fd_rod(args.nx)
-        raw=encode(value)
+        raw=document(value)
         if len(raw)>MAX_MODEL_BYTES:reject('spatial_input_limit')
         with args.output.open('xb') as stream:stream.write(raw)
         return dict(status='prepared',contract_version=value['contract_version'])
@@ -102,7 +103,8 @@ def _execute(args):
         value=assembly.thermal_input(package.model,package.files.__getitem__)
     else:
         if args.input.stat().st_size>MAX_MODEL_BYTES:reject('spatial_input_limit')
-        value=loads_model(read_bounded(args.input, MAX_MODEL_BYTES))
+        with args.input.open("rb") as stream:
+            value=loads_model(stream)
     if value.get('contract_version')=='2.0.0':value=read_input(value)
     from fcst_host.review import request,DEFAULT_SETTINGS
     options={**DEFAULT_SETTINGS,'mode':args.mode,'end':args.end,'samples':args.samples}
@@ -113,14 +115,15 @@ def _execute(args):
         else:request_value['thermal_input']=value
     worker=args.worker.resolve();env={k:v for k,v in os.environ.items() if k.upper() not in {'PYTHONPATH','PYTHONHOME','FREECAD_LIB','SINDAPATH','ESATAN'}}
     env['PATH']=str(worker.parent)
-    raw = encode(request_value)
+    from .solve import execute_document
+    raw = document(request_value)
     if len(raw)>MAX_MODEL_BYTES:reject('spatial_input_limit')
-    try:result=subprocess.run([str(worker),flag],input=raw,capture_output=True,timeout=120,env=env)
+    try:result=execute_document(worker,flag,raw,env,MAX_MODEL_BYTES)
     except subprocess.TimeoutExpired:reject('spatial_execution_timeout')
     if len(result.stdout)>MAX_MODEL_BYTES or result.stderr:reject('spatial_execution_protocol')
     output=loads_model(result.stdout)
     if result.returncode!=(0 if output.get('status')=='passed' else 1):reject('spatial_execution_protocol')
-    with args.output.open('xb') as stream:stream.write(encode(output))
+    with args.output.open('xb') as stream:stream.write(document(output))
     return dict(status=output['status'],execution_mode='fcst_native')
 
 
