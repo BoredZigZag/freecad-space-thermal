@@ -3,7 +3,7 @@
 void thermal_spatial(thermal::Data& out,const J& value,const Entities& entities,
                      const std::map<std::string,std::size_t>& nodes,const std::map<std::string,std::size_t>& materials,const J& envelope) {
   spatial::Discretization mesh;mesh.mesh_revision=value.at("mesh_revision").str();
-  const auto snapshot_model=Parser{out.canonical_snapshot}.parse();
+  const auto snapshot_model=Parser{out.canonical_snapshot}.parse(model_json_bytes);
   std::map<std::string,std::map<std::string,double>> mappings;
   for(const auto& map:snapshot_model.at("mappings").arr())
     if(!mappings[map.at("from_id").str()].emplace(map.at("to_id").str(),map.at("weight").num()).second)fail("spatial_mapping");

@@ -154,7 +154,7 @@ class JobTests(unittest.TestCase):
 
     def test_budgets_paging_and_failed_submission_rollback(self):
         for budget in ({"wall_s":float("nan"),"cancel_s":1,"artifact_bytes":1},
-                       {"wall_s":1,"cancel_s":1,"artifact_bytes":10**9}):
+                       {"wall_s":1,"cancel_s":1,"artifact_bytes":(1 << 30)+1}):
             with self.assertRaisesRegex(PersistenceError,"resource_budget"):
                 self.submit(budget=budget)
         self.jobs.fault = lambda point: (_ for _ in ()).throw(RuntimeError("synthetic"))

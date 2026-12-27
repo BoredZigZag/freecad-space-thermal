@@ -16,14 +16,15 @@ import threading
 import time
 import uuid
 
-from fcst_contracts import VERSION, ContractError, frame, loads, read, unframe, verify_artifact
+from fcst_contracts import VERSION, ContractError, frame, loads, loads_model, read, unframe, verify_artifact
 from fcst_contracts.worker import Transcript
-from .persistence import (Package, PersistenceError, atomic_file, encode, is_link,
+from .persistence import (Package, PersistenceError, atomic_file, document, encode, is_link,
                           publication_lock, read_bounded, reject, safe_path, semantic_hash, _fault)
+from . import bulk
 from .process_limits import WorkerLimits
 
 TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
-MAX_ARTIFACT = 64 * 1024 * 1024
+MAX_ARTIFACT = bulk.MEMBER_LIMIT
 MAX_EVENTS = 1024
 
 
@@ -167,15 +168,17 @@ class JobStore:
                         reject("restart_incompatible")
             elif checkpoint:
                 reject("restart_incompatible")
+            snapshot = document(model)
             self.db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?)",
-                            (job_id, actor, key, request_hash, encode(record), encode(model)))
-            for path, data in {**package.files, "snapshots/model.json": encode(model)}.items():
-                self.db.execute("INSERT INTO job_bytes VALUES(?,?,?)", (job_id, "input/"+path, data))
+                            (job_id, actor, key, request_hash, encode(record),
+                             bulk.store_blob(self.db, "snapshot/"+job_id, snapshot)))
+            for path, data in {**package.files, "snapshots/model.json": snapshot}.items():
+                self._save_bytes(job_id, "input/"+path, data)
             self.db.execute("INSERT INTO job_bytes VALUES(?,?,?)",(job_id,"input/snapshots/manifest.json",encode(package.manifest)))
             if checkpoint:
                 data = self.bytes(parent, "checkpoint/"+checkpoint["state"]["path"])
                 verify_artifact(checkpoint["state"], data)
-                self.db.execute("INSERT INTO job_bytes VALUES(?,?,?)", (job_id, "resume/state", data))
+                self._save_bytes(job_id, "resume/state", data)
             _fault(self.fault, "job_submitted")
         return record
 
@@ -184,11 +187,19 @@ class JobStore:
                 or self.db.execute("SELECT 1 FROM job_requests WHERE actor=? AND request_key=?",(actor,key)).fetchone()):
             reject("idempotency_conflict")
 
+    def _snapshot(self, job_id):
+        value = self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
+        return bulk.restore_blob(self.db, "snapshot/"+job_id, value)
+
+    def _save_bytes(self, job_id, path, data):
+        blob = bulk.store_blob(self.db, "job/"+job_id+"/"+path, data, replace=True)
+        self.db.execute("INSERT OR REPLACE INTO job_bytes VALUES(?,?,?)", (job_id,path,blob))
+
     def bytes(self, job_id, path):
         row = self.db.execute("SELECT data FROM job_bytes WHERE job=? AND path=?", (job_id,path)).fetchone()
         if row is None:
             reject("missing_artifact")
-        return row[0]
+        return bulk.restore_blob(self.db, "job/"+job_id+"/"+path, row[0])
 
     def retry(self, actor, scopes, job_id, key, *, resume=False):
         previous = self._get(job_id)
@@ -262,7 +273,7 @@ class JobStore:
                     reject("unsolicited_cancel")
                 record["cancel_acknowledged"] = True
             if kind == "checkpoint":
-                model = loads(self.db.execute("SELECT snapshot FROM jobs WHERE id=?",(job_id,)).fetchone()[0])
+                model = loads_model(self._snapshot(job_id))
                 case = next(e for e in model["entities"] if e["id"] == record["case_id"])
                 if (payload["snapshot_hash"] != record["semantic_hash"]
                         or payload["build_hash"] != record["execution"]["build_hash"]
@@ -273,8 +284,7 @@ class JobStore:
                         or record["checkpoint"] and payload["time"]["value"] < record["checkpoint"]["time"]["value"]):
                     reject("restart_incompatible")
                 data = artifact(root, payload["state"], int(record["budget"]["artifact_bytes"]))
-                self.db.execute("INSERT OR REPLACE INTO job_bytes VALUES(?,?,?)",
-                                (job_id,"checkpoint/"+payload["state"]["path"],data))
+                self._save_bytes(job_id, "checkpoint/"+payload["state"]["path"], data)
                 self._output_budget(record)
                 record["checkpoint"] = payload
             if kind == "terminal":
@@ -310,18 +320,18 @@ class JobStore:
                 or any(metadata[k] != manifest[k] for k in ("node_ids", "time_count"))
                 or metadata["quantities"] != sorted(manifest["quantities"])):
             reject("result_binding")
-        model = loads(self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (record["id"],)).fetchone()[0])
+        model = loads_model(self._snapshot(record["id"]))
         nodes = {e["id"] for e in model["entities"] if e["kind"] == "node"}
         if not set(manifest["node_ids"]) <= nodes:
             reject("result_binding")
         for path, content in (("result/manifest", manifest_bytes), ("result/data", data)):
-            self.db.execute("INSERT INTO job_bytes VALUES(?,?,?)", (record["id"],path,content))
+            self._save_bytes(record["id"], path, content)
         record["result"] = {"manifest": ref, "id": manifest["id"]}
         self._output_budget(record)
         _fault(self.fault, "result_staged")
 
     def _output_budget(self, record):
-        total = self.db.execute("SELECT coalesce(sum(length(data)),0) FROM job_bytes WHERE job=? AND path NOT LIKE 'input/%'",
+        total = self.db.execute("SELECT coalesce(sum(CASE typeof(data) WHEN 'text' THEN CAST(data AS INTEGER) ELSE length(data) END),0) FROM job_bytes WHERE job=? AND path NOT LIKE 'input/%'",
                                 (record["id"],)).fetchone()[0]
         if total > record["budget"]["artifact_bytes"]:
             reject("output_budget")
@@ -339,7 +349,7 @@ class JobStore:
         if not historical and (model["revision"] != record["revision"] or semantic_hash(model) != record["semantic_hash"]):
             reject("stale_result")
         return {"job": record, "manifest": manifest,
-                "snapshot": loads(self.db.execute("SELECT snapshot FROM jobs WHERE id=?", (job_id,)).fetchone()[0])}
+                "snapshot": loads_model(self._snapshot(job_id))}
 
     def attach(self, actor, scopes, job_id):
         with self.project.transaction():
@@ -370,7 +380,7 @@ class JobStore:
             package = Package.create(state["model"],[*self.project._artifacts(),*additions],state=state,
                                      **self.project._package_metadata())
             for artifact_id, role, path, content, dependencies in additions:
-                self.db.execute("INSERT INTO artifacts VALUES(?,?,?,?,?)",(artifact_id,role,path,encode(dependencies),content))
+                self.project._put_artifact(artifact_id,role,path,content,dependencies)
             self.db.execute("UPDATE package_manifest SET data=? WHERE id=1",(encode(package.manifest),))
             self.project._write(state)
         return result_id
@@ -410,8 +420,8 @@ class JobStore:
         if operation == "job.submit":
             prior = self.db.execute("SELECT id,snapshot FROM jobs WHERE actor=? AND request_key=?",
                                     (actor,request["idempotency_key"])).fetchone()
-            data = prior[1] if prior else encode(self.project.snapshot())
-            if args["snapshot"] != reference("snapshots/model.json",data) or args["semantic_hash"] != semantic_hash(loads(data)):
+            data = self._snapshot(prior[0]) if prior else document(self.project.snapshot())
+            if args["snapshot"] != reference("snapshots/model.json",data) or args["semantic_hash"] != semantic_hash(loads_model(data)):
                 reject("snapshot_binding")
             job = self.submit(actor,scopes,request["idempotency_key"],args["case_id"],
                               expected_revision=request["expected_revision"],execution=execution)
@@ -508,15 +518,16 @@ class Scheduler:
         # Attempts always get a new directory. Leftovers cannot masquerade as output.
         directory.mkdir(exist_ok=False)
         frozen = self.jobs.bytes(job_id,"input/snapshots/model.json")
-        frozen_model = read("model",loads(frozen))
+        frozen_model = read("model",loads_model(frozen))
         if (semantic_hash(frozen_model) != record["semantic_hash"] or frozen_model["revision"] != record["revision"]
                 or frozen_model["project_id"] != record["project_id"]
-                or frozen != self.jobs.db.execute("SELECT snapshot FROM jobs WHERE id=?",(job_id,)).fetchone()[0]):
+                or frozen != self.jobs._snapshot(job_id)):
             reject("snapshot_binding")
         manifest = loads(self.jobs.bytes(job_id,"input/snapshots/manifest.json"))
         Package(manifest,{a["artifact"]["path"]:self.jobs.bytes(job_id,"input/"+a["artifact"]["path"])
                           for a in manifest["artifacts"]})
-        for path, data in self.jobs.db.execute("SELECT path,data FROM job_bytes WHERE job=? AND path LIKE 'input/%'", (job_id,)):
+        for (path,) in self.jobs.db.execute("SELECT path FROM job_bytes WHERE job=? AND path LIKE 'input/%'", (job_id,)):
+            data = self.jobs.bytes(job_id, path)
             target = directory / path.removeprefix("input/")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)

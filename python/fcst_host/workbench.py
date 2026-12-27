@@ -158,14 +158,13 @@ def open_project():
 
 def open_spatial_model():
     from PySide6 import QtWidgets
-    from fcst_contracts import loads
+    from fcst_contracts import loads_model
     from fcst_app.discretization import read_input
-    from fcst_app.persistence import reject
     path,_=QtWidgets.QFileDialog.getOpenFileName(None,'Open spatial thermal model','','Spatial thermal input (*.json)')
     if path:
         path=Path(path)
-        if path.stat().st_size>1048576:reject('spatial_input_limit')
-        value=read_input(loads(path.read_bytes()))
+        with path.open("rb") as stream:
+            value=read_input(loads_model(stream))
         show(Session.create(Path(tempfile.mkdtemp(prefix='fcst-host-')),thermal_input=value))
 
 

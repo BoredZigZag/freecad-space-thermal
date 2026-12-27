@@ -72,11 +72,46 @@ void utf8(std::string& s, unsigned n) {
   else if (n < 0x10000) { s += static_cast<char>(0xe0 | (n >> 12)); s += static_cast<char>(0x80 | ((n >> 6) & 63)); s += static_cast<char>(0x80 | (n & 63)); }
   else { s += static_cast<char>(0xf0 | (n >> 18)); s += static_cast<char>(0x80 | ((n >> 12) & 63)); s += static_cast<char>(0x80 | ((n >> 6) & 63)); s += static_cast<char>(0x80 | (n & 63)); }
 }
+struct FileDigest {
+  BCRYPT_HASH_HANDLE handle = nullptr;
+  FileDigest() {
+    if (BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&handle,nullptr,0,nullptr,0,0)<0) fail("artifact");
+  }
+  FileDigest(const FileDigest&) = delete;
+  ~FileDigest() { BCryptDestroyHash(handle); }
+};
+
+// A token may cross any block boundary. Only the active token, the input
+// window and the parsed values survive a refill. Count bytes before decoding.
 struct Parser {
   std::string_view s;
-  std::size_t p = 0;
-  void ws() { while (p < s.size() && (s[p]==' ' || s[p]=='\n' || s[p]=='\r' || s[p]=='\t')) ++p; }
-  char take() { if (p >= s.size()) fail("invalid_json"); return s[p++]; }
+  std::istream* stream = nullptr;
+  BCRYPT_HASH_HANDLE digest = nullptr;
+  std::string window;
+  std::size_t p = 0, remaining = 0, values = 0;
+  explicit Parser(std::string_view bytes) : s(bytes) {}
+  explicit Parser(std::istream& input) : stream(&input), window(64*1024, '\0') {}
+  bool available() {
+    if (p < s.size()) return true;
+    if (!stream || stream->eof()) return false;
+    const auto amount = (std::min)(remaining + 1, window.size());
+    stream->read(window.data(), static_cast<std::streamsize>(amount));
+    auto n = static_cast<std::size_t>(stream->gcount());
+    if (n > remaining || stream->bad() || (stream->fail() && !stream->eof())) fail("invalid_json");
+    if (digest && n && BCryptHashData(digest,reinterpret_cast<PUCHAR>(window.data()),
+                                      static_cast<ULONG>(n),0)<0) fail("artifact");
+    remaining -= n;
+    s = std::string_view(window.data(), n);
+    p = 0;
+    return n != 0;
+  }
+  void ws() {
+    while (available()) {
+      while (p < s.size() && (s[p]==' ' || s[p]=='\n' || s[p]=='\r' || s[p]=='\t')) ++p;
+      if (p < s.size()) break;
+    }
+  }
+  char take() { if (!available()) fail("invalid_json"); return s[p++]; }
   unsigned hex4() {
     unsigned n = 0;
     for (int i=0; i<4; ++i) { char c=take(); unsigned x= c>='0' && c<='9' ? static_cast<unsigned>(c-'0') : c>='a' && c<='f' ? static_cast<unsigned>(c-'a'+10) : c>='A' && c<='F' ? static_cast<unsigned>(c-'A'+10) : 16; if (x==16) fail("invalid_json"); n=n*16+x; }
@@ -84,11 +119,15 @@ struct Parser {
   }
   std::string string() {
     if (take()!='"') fail("invalid_json");
+    const auto start = remaining + (s.size() - p);
     std::string out;
+    bool non_ascii = false;
     while (true) {
+      // Count encoded bytes, including escapes, across input refills.
+      if (start - (remaining + (s.size() - p)) > message_json_bytes) fail("invalid_json");
       char c=take(); if (c=='"') break;
       if (static_cast<unsigned char>(c)<32) fail("invalid_json");
-      if (c!='\\') { out+=c; continue; }
+      if (c!='\\') { non_ascii |= static_cast<unsigned char>(c)>=128; out+=c; continue; }
       c=take();
       switch(c) {
         case '"': case '\\': case '/': out+=c; break;
@@ -97,40 +136,59 @@ struct Parser {
         default: fail("invalid_json");
       }
     }
+    if (non_ascii && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, out.data(),
+        static_cast<int>(out.size()), nullptr, 0)==0) fail("invalid_json");
     return out;
   }
   J value(int depth=0) {
-    if(depth>64) fail("invalid_json");
-    ws(); if(p>=s.size()) fail("invalid_json"); char c=s[p];
+    if(depth>64 || ++values > 8u*1024*1024) fail("invalid_json");
+    ws(); if(!available()) fail("invalid_json"); char c=s[p];
     if(c=='"') return J(string());
     if(c=='{' || c=='[') {
       ++p; bool object=c=='{'; J::O o; J::A a; ws();
-      if(p<s.size() && s[p]==(object?'}':']')) { ++p; return object?J(o):J(a); }
+      if(available() && s[p]==(object?'}':']')) { ++p; return object?J(std::move(o)):J(std::move(a)); }
       while(true) {
         ws();
         if(object) { auto key=string(); ws(); if(take()!=':') fail("invalid_json"); J x=value(depth+1); if(!o.emplace(key,std::move(x)).second) fail("invalid_json"); }
         else a.push_back(value(depth+1));
         ws(); char sep=take(); if(sep==(object?'}':']')) break; if(sep!=',') fail("invalid_json");
       }
-      return object?J(o):J(a);
+      return object?J(std::move(o)):J(std::move(a));
     }
-    for(auto [literal,result] : std::array<std::pair<std::string_view,J>,3>{{{"true",J(true)},{"false",J(false)},{"null",J()}}}) {
-      if(s.substr(p,literal.size())==literal) { p+=literal.size(); return result; }
+    if (c=='t' || c=='f' || c=='n') {
+      std::string_view word = c=='t' ? "true" : c=='f' ? "false" : "null";
+      for (char expected : word) if (take()!=expected) fail("invalid_json");
+      return c=='n' ? J() : J(c=='t');
     }
-    std::size_t start=p;
-    if(s[p]=='-') ++p;
-    if(p>=s.size()) fail("invalid_json");
-    if(s[p]=='0') ++p;
-    else { if(s[p]<'1' || s[p]>'9') fail("invalid_json"); while(p<s.size() && s[p]>='0' && s[p]<='9') ++p; }
-    if(p<s.size() && s[p]=='.') { ++p; auto first=p; while(p<s.size() && s[p]>='0' && s[p]<='9') ++p; if(p==first) fail("invalid_json"); }
-    if(p<s.size() && (s[p]=='e' || s[p]=='E')) { ++p; if(p<s.size() && (s[p]=='+' || s[p]=='-')) ++p; auto first=p; while(p<s.size() && s[p]>='0' && s[p]<='9') ++p; if(p==first) fail("invalid_json"); }
-    double d=0; auto result=std::from_chars(s.data()+start,s.data()+p,d);
-    if(result.ec!=std::errc{} || !std::isfinite(d)) fail("invalid_json");
+    std::string token;
+    auto consume = [&](char ch) {
+      if (!available() || s[p]!=ch) return false;
+      if (token.size() >= message_json_bytes) fail("invalid_json");
+      token += s[p++];
+      return true;
+    };
+    auto digits = [&] {
+      auto start=token.size();
+      while (available() && s[p]>='0' && s[p]<='9') consume(s[p]);
+      if (token.size()==start) fail("invalid_json");
+    };
+    consume('-');
+    if (!consume('0')) digits();
+    if (consume('.')) digits();
+    if (consume('e') || consume('E')) {
+      if (!consume('+')) consume('-');
+      digits();
+    }
+    double d=0;
+    auto end=token.data()+token.size();
+    auto result=std::from_chars(token.data(),end,d);
+    if(result.ec!=std::errc{} || result.ptr!=end || !std::isfinite(d)) fail("invalid_json");
     return J(d);
   }
-  J parse() {
-    if(s.size()>1048576 || (!s.empty() && MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0)==0)) fail("invalid_json");
-    J j=value(); ws(); if(p!=s.size()) fail("invalid_json"); return j;
+  J parse(std::size_t limit = message_json_bytes) {
+    if (s.size()>limit) fail("invalid_json");
+    remaining=limit;
+    J j=value(); ws(); if(available()) fail("invalid_json"); return j;
   }
 };
 std::string hex(std::string_view s) {
@@ -442,16 +500,26 @@ std::string sha256(const std::string& bytes) {
 #include "spatial_loading.inc"
 #include "thermal_loading.inc"
 } // namespace
+namespace thermal {
+struct JsonReader {
+  static Model load(J input) {
+    try { return Model(thermal_data(std::move(input))); }
+    catch (const fcst::Error& e) { throw thermal::Error(e.code, e.entity, e.source); }
+    catch (const thermal::Error&) { throw; }
+    catch (const std::exception&) { throw thermal::Error("schema"); }
+  }
+};
+}
 thermal::Model thermal::load(std::string_view input) {
-  try { return Model(thermal_data(input)); }
+  try { return JsonReader::load(Parser{input}.parse(model_json_bytes)); }
   catch (const fcst::Error& e) { throw thermal::Error(e.code, e.entity, e.source); }
   catch (const thermal::Error&) { throw; }
   catch (const std::exception&) { throw thermal::Error("schema"); }
 }
 std::string thermal::thermal_digest(std::string_view bytes) { return sha256(std::string(bytes)); }
-std::string thermal::inspect(std::string_view input) {
+static std::string prepare_json(J input) {
   try {
-    auto model = thermal::load(input);
+    auto model = thermal::JsonReader::load(std::move(input));
     const auto& data = model.data();
     J::A nodes, components;
     for (const auto& node : data.nodes) {
@@ -482,14 +550,13 @@ std::string thermal::inspect(std::string_view input) {
     return dump(J(out));
   }
 }
-std::string thermal::inspect_steady(std::string_view input) {
+static std::string steady_json(J j) {
   try {
-    auto j=Parser{input}.parse();
     const bool wrapped=j.has("thermal_input");
     if(wrapped) {
       if(j.obj().size()!=2 || !j.has("environment_power_W")) fail("schema");
     }
-    auto model=thermal::load(wrapped?dump(j.at("thermal_input")):input);
+    auto model=thermal::JsonReader::load(wrapped ? std::move(j.at("thermal_input")) : std::move(j));
     auto model_hash=model.data().model_hash, preparation_hash=model.data().preparation_hash;
     std::vector<thermal::PowerBinding> powers;
     if(wrapped) for(const auto& [id,power]:j.at("environment_power_W").obj()) {
@@ -543,6 +610,20 @@ std::string thermal::inspect_steady(std::string_view input) {
 }
 #include "thermal_execution.inc"
 #include "spatial_execution.inc"
+// These solvers report the hash of the exact input including whitespace.
+// Compute it during refills so even non-seekable streams need only one pass.
+static std::pair<J,std::string> solver_request(Parser& parser) {
+  if (!parser.stream) {
+    auto value=parser.parse(model_json_bytes);
+    return {std::move(value),thermal::thermal_digest(parser.s)};
+  }
+  FileDigest hasher;
+  parser.digest=hasher.handle;
+  auto value=parser.parse(model_json_bytes);
+  std::array<unsigned char,32> digest{};
+  if (BCryptFinishHash(hasher.handle,digest.data(),static_cast<ULONG>(digest.size()),0)<0) fail("artifact");
+  return {std::move(value),hex(std::string_view(reinterpret_cast<const char*>(digest.data()),digest.size()))};
+}
 #include "radiation_loading.inc"
 #include "fluid_execution.inc"
 int run_worker(const std::string& root, const std::string& job_id) {
@@ -583,11 +664,18 @@ int run_worker(const std::string& root, const std::string& job_id) {
       if(attributes==INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)!=0) fail("artifact");
     }
     auto size=std::filesystem::file_size(path);
-    if(size>1048576 || static_cast<double>(size)!=ref.at("byte_length").num() || std::filesystem::hard_link_count(path)!=1) fail("artifact");
-    std::ifstream input(path,std::ios::binary); std::string model_bytes(static_cast<std::size_t>(size),'\0');
-    input.read(model_bytes.data(),static_cast<std::streamsize>(size));
-    if(static_cast<std::uintmax_t>(input.gcount())!=size || sha256(model_bytes)!=ref.at("sha256").str()) fail("artifact");
-    auto model=read("model",Parser{model_bytes}.parse());
+    if(size>model_json_bytes || static_cast<double>(size)!=ref.at("byte_length").num() || std::filesystem::hard_link_count(path)!=1) fail("artifact");
+    std::ifstream input(path,std::ios::binary);
+    FileDigest hasher;
+    Parser parser(input);
+    parser.digest=hasher.handle;
+    auto parsed=parser.parse(model_json_bytes);
+    std::array<unsigned char,32> digest{};
+    if (model_json_bytes-parser.remaining!=size ||
+        BCryptFinishHash(hasher.handle,digest.data(),static_cast<ULONG>(digest.size()),0)<0 ||
+        hex(std::string_view(reinterpret_cast<const char*>(digest.data()),digest.size()))!=ref.at("sha256").str())
+      fail("artifact");
+    auto model=read("model",std::move(parsed));
     if(sha256(std::string("FCST-semantic-v1\0",17)+canonical(snapshot(model)))!=payload.at("semantic_hash").str()) fail("artifact");
     bool found=false;
     for(const auto& entity:model.at("entities").arr()) if(entity.at("kind").str()=="case" && entity.at("id")==payload.at("case_id")) found=true;
@@ -600,6 +688,48 @@ int run_worker(const std::string& root, const std::string& job_id) {
     return 2;
   }
 }
+static std::string contract_json(std::string_view kind, J parsed) {
+  auto value=read(std::string(kind),std::move(parsed));
+  auto semantic=kind=="model"?snapshot(value):value;
+  auto bytes=canonical(semantic);
+  return dump(J(J::O{{"status",J("passed")},{"normalized",value},{"canonical",J(hex(bytes))},
+      {"semantic_hash",J(sha256(std::string("FCST-semantic-v1\0",17)+bytes))}}));
+}
+
+static std::string inspect_json(std::string_view operation, Parser parser) {
+  try {
+    if(operation=="--radiation-evaluate" || operation=="--radiation-steady")
+      return inspect_radiation(std::move(parser),operation=="--radiation-steady",false);
+    if(operation=="--environment-transient") return inspect_radiation(std::move(parser),false,true);
+    if(operation=="--radiation-beam") return radiation::inspect_beam_json(std::move(parser));
+    if(operation=="--fluid-duct") return fluid::inspect_duct_json(std::move(parser));
+    if(operation=="--fluid-heated-stream") return fluid::inspect_heated_stream_json(std::move(parser));
+    if(operation=="--fluid-vessel") return fluid::inspect_vessel_json(std::move(parser));
+    if(operation=="--fluid-vessel-network") return fluid::inspect_vessel_network_json(std::move(parser));
+    if(operation=="--heat-pipe-capillary") return fluid::inspect_heat_pipe_json(std::move(parser));
+    if(operation=="--heat-pipe-grooved") return fluid::inspect_grooved_heat_pipe_json(std::move(parser));
+    if(operation=="--heat-pipe-transient") return fluid::inspect_heat_pipe_transient_json(std::move(parser));
+    auto input=parser.parse(model_json_bytes);
+    if(operation=="--thermal-prepare") return prepare_json(std::move(input));
+    if(operation=="--thermal-steady") return steady_json(std::move(input));
+    if(operation=="--thermal-transient") return transient_json(std::move(input));
+    if(operation=="--spatial-evaluate") return spatial_json(std::move(input));
+    return contract_json("model",std::move(input));
+  } catch(const Error& e) {
+    J::O out{{"status",J("failed")},{"code",J(e.code)}};
+    if(!e.entity.empty()) {out.emplace("entity_id",J(e.entity));out.emplace("pointer",J("/entities"));if(!e.source.empty()) out.emplace("source_map_id",J(e.source));}
+    return dump(J(out));
+  } catch(const std::bad_alloc&) {return R"({"status":"failed","code":"memory_limit"})";}
+    catch(...) {return R"({"status":"failed","code":"schema"})";}
+}
+std::string inspect_model_stream(std::string_view operation, std::istream& input) {
+  return inspect_json(operation,Parser{input});
+}
+std::string thermal::inspect(std::string_view input) {return inspect_json("--thermal-prepare",Parser{input});}
+std::string thermal::inspect_steady(std::string_view input) {return inspect_json("--thermal-steady",Parser{input});}
+std::string thermal::inspect_transient(std::string_view input) {return inspect_json("--thermal-transient",Parser{input});}
+std::string spatial::inspect(std::string_view input) {return inspect_json("--spatial-evaluate",Parser{input});}
+
 std::string inspect_contract(std::string_view kind,std::string_view input) {
   try {
     if(kind=="worker-frame") {
@@ -608,8 +738,8 @@ std::string inspect_contract(std::string_view kind,std::string_view input) {
       if(n==0 || n>65536 || input.size()!=static_cast<std::size_t>(n)+4) fail("invalid_json");
       input.remove_prefix(4); kind="worker";
     }
-    auto value=read(std::string(kind),Parser{input}.parse()); auto semantic=kind=="model"?snapshot(value):value; auto bytes=canonical(semantic);
-    return dump(J(J::O{{"status",J("passed")},{"normalized",value},{"canonical",J(hex(bytes))},{"semantic_hash",J(sha256(std::string("FCST-semantic-v1\0",17)+bytes))}}));
+    auto limit = kind=="model" ? model_json_bytes : message_json_bytes;
+    return contract_json(kind,Parser{input}.parse(limit));
   } catch(const Error& e) {
     J::O out{{"status",J("failed")},{"code",J(e.code)}};
     if(!e.entity.empty()) {out.emplace("entity_id",J(e.entity));out.emplace("pointer",J("/entities"));if(!e.source.empty()) out.emplace("source_map_id",J(e.source));}

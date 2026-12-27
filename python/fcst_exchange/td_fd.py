@@ -6,9 +6,9 @@ from fcst_app.subdivision import cartesian_cells
 import math
 
 from fcst_app.discretization import identity
-from fcst_contracts import canonical, read
+from fcst_contracts import MAX_MODEL_BYTES, canonical, read
 
-from .core import Limits, reject
+from .core import reject
 from .td_geometry_mesh import primitive_grid, selected_geometry
 from .td_spatial import _constant_assignment, material_input
 from .td_spatial_material import bind_profile, material_profile, positive, quantity
@@ -121,7 +121,7 @@ def prepare_fd(staged, properties, length_unit, *, temperature, temperature_rang
         conductivity = tuple(positive(k*s) for k, s in zip(profile.conductivity[0], multipliers[1:]))
         load = (*selected_face[1:], face_load_handle) if selected_face and selected_face[0] == handle else None
         _add_body(handle, grid, matched, conductivity, thickness, material['id'], masses, links, load, loads)
-        if 440*len(nodes) + 235*len(links) + 195*len(loads) > Limits().file_bytes:
+        if 440*len(nodes) + 235*len(links) + 195*len(loads) > MAX_MODEL_BYTES:
             reject('td_spatial_input_limit')
         body_sources.append((handle, matched[2][0][0]))
 

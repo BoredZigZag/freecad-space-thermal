@@ -169,7 +169,7 @@ metadata, history and GitHub prose pass preflight before upload. Original models
 host files, screenshots, raw compiler/mesher logs, binaries and build trees stay
 local. Passing the bounded profile never implies full WP-16/Q1 qualification.
 
-Large host result envelopes preserve the existing 1 MiB JSON reader limit by
+The workbench splits review envelopes above 1 MiB by
 referencing a separate immutable, hash-checked request artifact. Portable reopen
 checks its dependency identity and exact bytes; legacy result envelopes remain
 readable. Generated mesher scripts and AppContainer denial manifests stay local.

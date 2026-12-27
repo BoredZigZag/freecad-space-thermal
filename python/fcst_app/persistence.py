@@ -16,11 +16,18 @@ import os
 from pathlib import Path
 import re
 import stat
+import shutil
 import uuid
 import zipfile
 import zlib
 
-from fcst_contracts import VERSION, loads, read, snapshot, canonical, verify_artifact
+from . import bulk
+from fcst_contracts import MAX_BYTES, MAX_MODEL_BYTES, VERSION, loads, loads_model, read, snapshot, canonical, verify_artifact
+
+# Internal containers retain multiple complete documents (snapshots and undo,
+# or a model and its result). Each individual model keeps its own byte cap.
+MAX_STATE_BYTES = bulk.MEMBER_LIMIT
+MAX_REVIEW_BYTES = bulk.MEMBER_LIMIT
 
 
 class PersistenceError(ValueError):
@@ -43,22 +50,30 @@ def is_link(path):
 
 def read_bounded(path, limit):
     with Path(path).open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
-        reject("package_limit")
-    return data
+        size = os.fstat(stream.fileno()).st_size
+        if size > limit:
+            reject("package_limit")
+        return bulk.read_member(stream, size)
+
+
+def _numbers(item):
+    if isinstance(item, float) and item.is_integer() and abs(item) <= 9007199254740991:
+        return int(item)
+    if isinstance(item, dict):
+        return {k: _numbers(v) for k, v in item.items()}
+    if isinstance(item, list):
+        return [_numbers(v) for v in item]
+    return item
+
+
+def document(value, limit=MAX_MODEL_BYTES):
+    """Encode deterministically, spilling large JSON bodies to a private file."""
+    encoder = json.JSONEncoder(sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    return bulk.collect((part.encode("ascii") for part in encoder.iterencode(_numbers(value))), limit)
 
 
 def encode(value):
-    def numbers(item):
-        if isinstance(item, float) and item.is_integer() and abs(item) <= 9007199254740991:
-            return int(item)
-        if isinstance(item, dict):
-            return {k: numbers(v) for k, v in item.items()}
-        if isinstance(item, list):
-            return [numbers(v) for v in item]
-        return item
-    return json.dumps(numbers(value), sort_keys=True, ensure_ascii=True, allow_nan=False,
+    return json.dumps(_numbers(value), sort_keys=True, ensure_ascii=True, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
 
 
@@ -84,8 +99,8 @@ def safe_path(name):
 @dataclass(frozen=True)
 class Limits:
     items: int = 2048
-    item_bytes: int = 64 * 1024 * 1024
-    total_bytes: int = 256 * 1024 * 1024
+    item_bytes: int = bulk.MEMBER_LIMIT
+    total_bytes: int = bulk.PACKAGE_LIMIT
     compression_ratio: int = 200
 
 
@@ -128,7 +143,7 @@ class Package:
             ref = record["artifact"]
             verify_artifact(ref, self.files[ref["path"]])
         model_record = next(r for r in records if r["id"] == self.manifest["model_artifact_id"])
-        self.model = read("model", loads(self.files[model_record["artifact"]["path"]]))
+        self.model = read("model", loads_model(self.files[model_record["artifact"]["path"]]))
         if any(self.manifest[k] != self.model[k] for k in ("project_id", "revision")):
             reject("snapshot_mismatch")
         refs = {r["artifact"]["path"]: r["artifact"] for r in records}
@@ -146,6 +161,8 @@ class Package:
         for record in records:
             name = record["artifact"]["path"]
             suffix = Path(name).suffix.lower()
+            if name.startswith("results/sparse/") and suffix == ".fcstt" and record["role"] != "result":
+                reject("storage_format")
             if record['role'] == 'mission':
                 from .radiation_case import validate_mission_artifact
                 validate_mission_artifact(self.files[name], self.model, record, self.manifest['model_artifact_id'])
@@ -172,6 +189,24 @@ class Package:
             # Original sources are inert exact bytes, regardless of their suffix.
             if record["role"] in {"source_original", "source_dependency"}:
                 continue
+            if record["role"] == "mesh" and suffix == ".fcsts":
+                from .sparse import decode, reference
+                if not check_arrays or reference(self.files[name]) != record["artifact"]:
+                    reject("sparse_mesh")
+                decode(self.files[name])
+                array_metadata[name] = {"role": "conduction_mesh"}
+                continue
+            if record["role"] == "result" and suffix == ".fcstt":
+                from .sparse import MAX_NODES, numpy
+                data = self.files[name]
+                if (not check_arrays or not re.fullmatch(r"results/sparse/[0-9a-f]{64}/[0-9]{1,16}/[0-9a-f]{64}\.fcstt", name)
+                        or data[:8] != b"FCSTSOL1" or len(data) % 8 or not 16 <= len(data) <= 8*(MAX_NODES+1)):
+                    reject("sparse_result")
+                np = numpy()
+                values = np.frombuffer(data, "<f8", offset=8)
+                if not np.isfinite(values).all() or (values < 0).any():
+                    reject("sparse_result")
+                continue
             if record["role"] == "mesh" and suffix not in {".h5", ".hdf5"}:
                 reject("storage_format")
             if record["role"] == "result" and suffix not in {".json", ".h5", ".hdf5"}:
@@ -191,7 +226,14 @@ class Package:
             if record["role"] in {"audit", "evidence"}:
                 if suffix != ".json":
                     reject("storage_format")
-                value = loads(self.files[name])
+                if name == "audit/state.json" and record["role"] == "audit":
+                    continue  # Checked against the current model below.
+                if record["role"] == "evidence" and name.startswith(("spatial-inputs/", "review-inputs/")):
+                    value = loads_model(self.files[name])
+                elif record["role"] == "evidence" and name.startswith("review/"):
+                    value = loads(self.files[name], max_bytes=MAX_REVIEW_BYTES)
+                else:
+                    value = loads(self.files[name])
                 if record["role"] == "evidence" and name.startswith("advanced-physics/vessel-network/"):
                     from .network_runs import validate_network_run
                     validate_network_run(value, self.model, name, self.files[name])
@@ -214,11 +256,14 @@ class Package:
                 metadata = array_metadata.get(entity["artifact"]["path"])
                 if not metadata or metadata["role"] != entity["role"] + "_mesh":
                     reject("storage_format")
+                if entity["artifact"]["path"].endswith(".fcsts"):
+                    from .sparse import mesh
+                    mesh(self.model)
         if "audit/state.json" in self.files:
             if next(r for r in records if r["artifact"]["path"] == "audit/state.json")["role"] != "audit":
                 reject("storage_format")
             from .store import validate_state
-            state = loads(self.files["audit/state.json"])
+            state = loads(self.files["audit/state.json"], max_bytes=MAX_STATE_BYTES)
             validate_state(state, self.model)
             inspect(state)
             if state["model_artifact_id"] != self.manifest["model_artifact_id"]:
@@ -229,7 +274,7 @@ class Package:
         model = read("model", model)
         model_id = model_artifact_id or (state or {}).get("model_artifact_id") or str(uuid.uuid5(uuid.UUID(model["project_id"]), "fcst:model"))
         entries = [(model_id, "model", model_record["artifact"]["path"] if model_record else "model/snapshot.json",
-                    encode(model), model_record["dependencies"] if model_record else [])]
+                    document(model), model_record["dependencies"] if model_record else [])]
         entries.extend(artifacts)
         if state is not None:
             state_id = state_record["id"] if state_record else str(uuid.uuid5(uuid.UUID(model["project_id"]), "fcst:state"))
@@ -239,12 +284,12 @@ class Package:
                 while state_id in used:
                     suffix += 1
                     state_id = str(uuid.uuid5(uuid.UUID(model["project_id"]), "fcst:state:" + str(suffix)))
-            entries.append((state_id, "audit", "audit/state.json", encode(state), state_record["dependencies"] if state_record else []))
+            entries.append((state_id, "audit", "audit/state.json", document(state, MAX_STATE_BYTES), state_record["dependencies"] if state_record else []))
         records, files = [], {}
         for artifact_id, role, name, data, dependencies in entries:
             if name in files:
                 reject("path_collision")
-            files[name] = bytes(data)
+            files[name] = bulk.freeze(data)
             records.append({"id": artifact_id, "role": role, "dependencies": list(dependencies),
                             "artifact": {"path": name, "sha256": sha256(data).hexdigest(), "byte_length": len(data)}})
         roles = {r['role'] for r in records}
@@ -253,22 +298,40 @@ class Package:
         return cls({"contract_version": version, "minimum_reader": version, "project_id": model["project_id"],
                     "revision": model["revision"], "model_artifact_id": model_id, "artifacts": records}, files)
 
-    def zip_bytes(self):
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as archive:
+    def write_zip(self, output):
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
             for name, data in sorted({"manifest.json": encode(self.manifest), **self.files}.items()):
                 info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
                 info.external_attr = (stat.S_IFREG | 0o644) << 16
-                archive.writestr(info, data)
+                info.file_size = len(data)
+                with archive.open(info, "w") as destination:
+                    for part in bulk.blocks(data):
+                        destination.write(part)
+
+    def zip_bytes(self):
+        output = io.BytesIO()
+        self.write_zip(output)
         return output.getvalue()
 
     @classmethod
     def from_zip(cls, raw, *, limits=Limits()):
         if len(raw) > limits.total_bytes + limits.items * 512:
             reject("package_limit")
+        return cls._archive(io.BytesIO(raw), limits)
+
+    @classmethod
+    def _archive(cls, source, limits):
         files, seen, total, directories = {}, set(), 0, set()
         try:
-            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            # ZipFile materializes the central directory before infolist().
+            # Inspect its ZIP64-aware trailer before allowing that allocation.
+            end = zipfile._EndRecData(source)
+            if not end:
+                reject("invalid_archive")
+            if (end[zipfile._ECD_ENTRIES_TOTAL] > limits.items
+                    or end[zipfile._ECD_SIZE] > 8 * bulk.BLOCK):
+                reject("package_limit")
+            with zipfile.ZipFile(source) as archive:
                 members = archive.infolist()
                 if len(members) > limits.items:
                     reject("package_limit")
@@ -294,11 +357,20 @@ class Package:
                     if (member.file_size > limits.item_bytes or total > limits.total_bytes
                             or member.file_size > max(1, member.compress_size) * limits.compression_ratio):
                         reject("package_limit")
-                    with archive.open(member) as stream:
-                        data = stream.read(limits.item_bytes + 1)
-                    if len(data) != member.file_size:
+                    if name == "manifest.json" and member.file_size > MAX_BYTES:
                         reject("package_limit")
-                    files[name] = data
+                # Validate the complete size table before decompressing any member.
+                if "manifest.json" not in archive.NameToInfo:
+                    reject("missing_manifest")
+                remaining = 32 * bulk.BLOCK
+                for member in members:
+                    if member.is_dir():
+                        continue
+                    with archive.open(member) as stream:
+                        data = bulk.read_member(stream, member.file_size, min(bulk.INLINE, remaining))
+                    if isinstance(data, bytes):
+                        remaining -= len(data)
+                    files[member.filename] = data
         except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error):
             reject("invalid_archive")
         _check_members({**files, **{name + "/directory-marker": b"" for name in directories}}, limits)
@@ -316,7 +388,8 @@ class Package:
                 reject("unsafe_member")
             if path.stat().st_size > limits.total_bytes + limits.items * 512:
                 reject("package_limit")
-            return cls.from_zip(read_bounded(path, limits.total_bytes + limits.items * 512), limits=limits)
+            with path.open("rb") as stream:
+                return cls._archive(stream, limits)
         if not path.is_dir():
             reject("missing_package")
         if (path / "HEAD.json").exists():
@@ -334,9 +407,10 @@ class Package:
         else:
             base = path
         files = {}
-        visited_entries = 0
+        visited_entries = total = 0
+        remaining = 32 * bulk.BLOCK
         def walk(directory, depth=0):
-            nonlocal visited_entries
+            nonlocal visited_entries, total, remaining
             if depth > 32:
                 reject("package_limit")
             for child in directory.iterdir():
@@ -353,11 +427,15 @@ class Package:
                     safe_path(name)
                     if child.stat().st_nlink > 1:
                         reject("unsafe_member")
-                    if child.stat().st_size > limits.item_bytes or len(files) >= limits.items:
-                        reject("package_limit")
-                    files[name] = read_bounded(child, min(limits.item_bytes, limits.total_bytes - sum(map(len, files.values()))))
-                    if sum(map(len, files.values())) > limits.total_bytes:
-                        reject("package_limit")
+                    with child.open("rb") as stream:
+                        size = os.fstat(stream.fileno()).st_size
+                        total += size
+                        if (size > limits.item_bytes or total > limits.total_bytes or len(files) >= limits.items
+                                or name == "manifest.json" and size > MAX_BYTES):
+                            reject("package_limit")
+                        files[name] = bulk.read_member(stream, size, min(bulk.INLINE, remaining))
+                        if isinstance(files[name], bytes):
+                            remaining -= size
                 else:
                     reject("unsafe_member")
         walk(base)
@@ -393,8 +471,15 @@ def replace(source, target):
 
 
 def durable_write(path, data, hook=None):
+    def copy(stream):
+        for part in bulk.blocks(data):
+            stream.write(part)
+    _write_stream(path, copy, hook)
+
+
+def _write_stream(path, writer, hook=None):
     with Path(path).open("xb") as stream:
-        stream.write(data)
+        writer(stream)
         _fault(hook, "write")
         stream.flush()
         _fault(hook, "flush")
@@ -494,16 +579,24 @@ def _save_package(package, path, *, expanded=False, fault=None):
         atomic_file(path / "SAVE.json", encode({"state": "committed", **pointer}))
     else:
         temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
-        durable_write(temporary, package.zip_bytes(), fault)
+        _write_stream(temporary, package.write_zip, fault)
         Package.open(temporary)
         _fault(fault, "verify")
         if path.exists():
             Package.open(path)
-            atomic_file(path.with_name(path.name + ".previous"), path.read_bytes())
+            previous = path.with_name(path.name + ".previous")
+            backup = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+            with path.open("rb") as current:
+                _write_stream(backup, lambda output: shutil.copyfileobj(current, output, bulk.BLOCK))
+            replace(backup, previous)
         _fault(fault, "backup")
         journal = path.with_name(path.name + ".save.json")
+        checksum = sha256()
+        with temporary.open("rb") as stream:
+            while part := stream.read(bulk.BLOCK):
+                checksum.update(part)
         payload = {"state": "prepared", "revision": package.model["revision"],
-                   "package_sha256": sha256(temporary.read_bytes()).hexdigest()}
+                   "package_sha256": checksum.hexdigest()}
         atomic_file(journal, encode(payload))
         _fault(fault, "journal")
         replace(temporary, path)
@@ -562,9 +655,7 @@ def migrate_project(source, destination, *, fault=None):
     source, destination = Path(source), Path(destination)
     if source.resolve() == destination.resolve() or destination.exists():
         reject("migration_requires_new_target")
-    if source.stat().st_size > 1048576:
-        reject("package_limit")
-    raw = source.read_bytes()
-    upgraded = migrate_legacy(loads(raw))
+    raw = read_bounded(source, MAX_MODEL_BYTES)
+    upgraded = migrate_legacy(loads_model(raw))
     package = Package.create(upgraded.model, [(str(uuid.uuid4()), "source_original", "sources/migration-input.json", raw, [])])
     return save_package(package, destination, fault=fault)

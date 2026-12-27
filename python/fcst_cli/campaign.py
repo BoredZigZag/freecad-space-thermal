@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from fcst_app.campaign import read_json, report_campaign, run_campaign
+from fcst_contracts import MAX_MODEL_BYTES
 from fcst_app.persistence import reject
 
 
@@ -65,7 +66,7 @@ def execute(args):
                               previous=read_json(args.replay) if args.replay else None,
                               transient=read_json(args.transient) if args.transient else None)
             if getattr(args,'replay',None):reject('assembly_missing')
-            return run_campaign(read_json(args.thermal_input), read_json(args.specification), args.directory,
+            return run_campaign(read_json(args.thermal_input, limit=MAX_MODEL_BYTES), read_json(args.specification), args.directory,
                                 args.worker, transient=read_json(args.transient) if args.transient else None)
         report = report_campaign(args.directory, read_json(args.limits), campaign_sha256=args.campaign_sha256)
     except (KeyError, TypeError, AttributeError, IndexError):

@@ -12,10 +12,10 @@ import time
 import uuid
 
 from fcst_contracts import VERSION, ContractError, loads, read, normalize, dependency_order, verify_artifact
-from .persistence import (Package, PersistenceError, encode, reject, semantic_hash,
+from . import bulk
+from .persistence import (MAX_STATE_BYTES, document, Package, PersistenceError, encode, reject, semantic_hash,
                           save_package, publication_lock, _save_package, atomic_file, _fault, read_manifest)
 
-MAX_STATE_BYTES = 1048576  # No silent audit/dedup pruning; explicit capacity failure.
 DERIVED_KINDS = {"geometry", "mesh", "optics", "environment", "solve", "comparison", "acceptance"}
 
 
@@ -95,7 +95,7 @@ def _validate_state(state, model):
     for plan in state["previews"]:
         if not isinstance(plan, dict) or set(plan) != {"id", "actor", "project_id", "base_revision", "payload", "operation", "scopes", "expires", "hash"}:
             reject("invalid_journal")
-    if len(encode(state)) > MAX_STATE_BYTES:
+    if len(document(state)) > MAX_STATE_BYTES:
         reject("audit_capacity")
 
 
@@ -153,6 +153,7 @@ class ProjectStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
+        bulk.create_storage(self.db)
         self.db.execute("CREATE TABLE IF NOT EXISTS project (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL)")
         self.db.execute("CREATE TABLE IF NOT EXISTS artifacts (id TEXT PRIMARY KEY, role TEXT NOT NULL, path TEXT UNIQUE NOT NULL, dependencies BLOB NOT NULL, data BLOB NOT NULL)")
         self.db.execute("CREATE TABLE IF NOT EXISTS package_manifest (id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL)")
@@ -173,7 +174,8 @@ class ProjectStore:
             if package is None:
                 package = Package.create(model)
             package = Package(package.manifest, package.files)
-            state = loads(package.files["audit/state.json"]) if "audit/state.json" in package.files else initial_state(package.model)
+            state = (loads(package.files["audit/state.json"], max_bytes=MAX_STATE_BYTES)
+                     if "audit/state.json" in package.files else initial_state(package.model))
             if "audit/state.json" not in package.files:
                 state["model_artifact_id"] = package.manifest["model_artifact_id"]
             validate_state(state, package.model)
@@ -183,13 +185,13 @@ class ProjectStore:
             with store.transaction():
                 if store.db.execute("SELECT 1 FROM project").fetchone():
                     reject("project_exists")
-                store.db.execute("INSERT INTO project VALUES(1, ?)", (encode(state),))
+                store.db.execute("INSERT INTO project VALUES(1, ?)", (bulk.store_blob(store.db, "state", document(state)),))
                 store.db.execute("INSERT INTO package_manifest VALUES(1, ?)", (encode(package.manifest),))
                 for record in package.manifest["artifacts"]:
                     if record["id"] == package.manifest["model_artifact_id"] or record["artifact"]["path"] == "audit/state.json":
                         continue
-                    store.db.execute("INSERT INTO artifacts VALUES(?,?,?,?,?)", (record["id"], record["role"],
-                                     record["artifact"]["path"], encode(record["dependencies"]), package.files[record["artifact"]["path"]]))
+                    path = record["artifact"]["path"]
+                    store._put_artifact(record["id"], record["role"], path, package.files[path], record["dependencies"])
             return store
         except BaseException:
             store.close()
@@ -212,13 +214,14 @@ class ProjectStore:
         row = self.db.execute("SELECT data FROM project WHERE id=1").fetchone()
         if row is None:
             reject("missing_project")
-        state = loads(row[0])
+        state = loads(bulk.restore_blob(self.db, "state", row[0]), max_bytes=MAX_STATE_BYTES)
         validate_state(state, read("model", state["model"]))
         return state
 
     def _write(self, state):
         validate_state(state, state["model"])
-        self.db.execute("UPDATE project SET data=? WHERE id=1", (encode(state),))
+        raw = bulk.store_blob(self.db, "state", document(state), replace=True)
+        self.db.execute("UPDATE project SET data=? WHERE id=1", (raw,))
         _fault(self.fault, "journal_write")
 
     def snapshot(self):
@@ -236,12 +239,16 @@ class ProjectStore:
             self._insert_artifact(state, artifact_id, role, path, data)
         return artifact_id
 
+    def _put_artifact(self, artifact_id, role, path, data, dependencies):
+        blob = bulk.store_blob(self.db, "artifact/"+artifact_id, data)
+        self.db.execute("INSERT INTO artifacts VALUES(?,?,?,?,?)",
+                        (artifact_id, role, path, encode(dependencies), blob))
+
     def _insert_artifact(self, state, artifact_id, role, path, data):
-        artifact = (artifact_id, role, path, bytes(data), [])
+        artifact = (artifact_id, role, path, bulk.freeze(data), [])
         package = Package.create(state['model'], [*self._artifacts(), artifact], state=state,
                                  **self._package_metadata())
-        self.db.execute('INSERT INTO artifacts VALUES(?,?,?,?,?)',
-                        (artifact_id, role, path, encode([]), bytes(data)))
+        self._put_artifact(*artifact)
         self.db.execute('UPDATE package_manifest SET data=? WHERE id=1', (encode(package.manifest),))
 
     @staticmethod
@@ -253,6 +260,10 @@ class ProjectStore:
 
     @staticmethod
     def _payload(operation, payload):
+        if operation == "sparse.apply":
+            from .sparse import validate_edit
+            validate_edit(payload)
+            return deepcopy(payload)
         if operation == "assembly.apply":
             from .assembly import validate
             validate(payload)
@@ -371,11 +382,18 @@ class ProjectStore:
         manifest = self._manifest()
         pins = {r["id"]: r for r in manifest["artifacts"] if r["id"] != manifest["model_artifact_id"]
                 and r["artifact"]["path"] != "audit/state.json"}
-        rows = self.db.execute("SELECT * FROM artifacts ORDER BY id").fetchall()
-        if {r[0] for r in rows} != set(pins):
+        if {r[0] for r in self.db.execute("SELECT id FROM artifacts")} != set(pins):
             reject("artifact_integrity")
         artifacts = []
+        rows = self.db.execute("SELECT * FROM artifacts ORDER BY id")
+        remaining = 32 * bulk.BLOCK
         for artifact_id, role, path, dependencies, data in rows:
+            data = bulk.restore_blob(self.db, "artifact/"+artifact_id, data)
+            if isinstance(data, bytes):
+                if len(data)>remaining:
+                    data = bulk.spool(bulk.blocks(data), len(data))
+                else:
+                    remaining -= len(data)
             record = pins[artifact_id]
             dependencies = loads(dependencies)
             if (role != record["role"] or path != record["artifact"]["path"] or dependencies != record["dependencies"]):
@@ -417,7 +435,18 @@ class ProjectStore:
                         or plan["scopes"] != sorted(set(scopes))):
                     reject("invalid_plan")
             before = state["model"]
-            if operation == "assembly.apply":
+            if operation == "sparse.apply":
+                from .sparse import mesh, edited
+                entity = mesh(before)
+                if entity is None:
+                    reject("sparse_mesh")
+                files = {a[2]: a[3] for a in self._artifacts()}
+                updated, raw = edited(before, files[entity["artifact"]["path"]], payload)
+                path = updated["artifact"]["path"]
+                if path not in files:
+                    self._insert_artifact(state, str(uuid.uuid5(uuid.UUID(project_id), path)), "mesh", path, raw)
+                after = self._edit(state, "changes.apply", {"upsert": [updated], "delete": []})
+            elif operation == "assembly.apply":
                 from .assembly import CAPTURES, prepare
                 existing = self._artifacts()
                 files = {a[2]:a[3] for a in existing}
@@ -431,8 +460,8 @@ class ProjectStore:
                              for path,data in (artifacts | (captures or {})).items() if path not in files]
                 if additions:
                     package = Package.create(before,existing+additions,state=state,**self._package_metadata())
-                    self.db.executemany('INSERT INTO artifacts VALUES(?,?,?,?,?)',
-                        [(aid,role,path,encode(deps),data) for aid,role,path,data,deps in additions])
+                    for addition in additions:
+                        self._put_artifact(*addition)
                     self.db.execute('UPDATE package_manifest SET data=? WHERE id=1',(encode(package.manifest),))
                 after = self._edit(state, "changes.apply", self._payload("changes.apply", changes))
             elif operation == "subdivision.apply":
@@ -602,7 +631,7 @@ class ProjectStore:
             host = state["host"]
             try:
                 package = Package.open(package_path)
-                saved_host = loads(package.files.get("audit/state.json", b"{}" )).get("host", {})
+                saved_host = loads(package.files.get("audit/state.json", b"{}"), max_bytes=MAX_STATE_BYTES).get("host", {})
                 matched = (host.get("status") in {"host_written", "package_written", "clean"}
                            and host.get("revision") == state["model"]["revision"]
                            and host.get("semantic_hash") == semantic_hash(state["model"])

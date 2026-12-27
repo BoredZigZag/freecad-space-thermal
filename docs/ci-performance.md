@@ -1,5 +1,61 @@
 # CI execution and public download caches
 
+## WP-19 editable network
+
+[Foundation run 52011757827](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52011757827)
+started jobs 3 s after creation. Its cold path was 821 s across units
+(123 s), Debug (671 s), aggregation (23 s) and 4 s of gaps. Release
+overlapped for 392 s. Debug spent 60 s before the driver and 78 s saving
+the download cache. With the same parallelism as the prior warm run,
+the drivers took 522.938 and 326.766 s. Debug radiation took 261.391 s
+and 259.922 CPU seconds. Debug spatial and host warnings tracked CPU work
+(233.891 and 217.125 s elapsed, 228.578 and 211.969 CPU seconds).
+Release host took 175.391 s and 174.828 CPU seconds. The prior warm run
+below had a different cache state. The new JSON boundary checks run in
+the parallel candidate workflow to avoid adding more work to this path.
+
+[Foundation run 52008271501](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52008271501)
+took 623 s from first job start through gate completion. Units, Debug and
+aggregation took 85, 508 and 25 s with 5 s of gaps. Release (383 s) and
+Embree (568 s) overlapped. With warm caches and four logical CPUs the
+three-job Debug driver took 445.313 s and two-job Release took 319.579 s.
+Debug radiation led at 221.641 s. The fixture experiment below ruled out
+changing that workload. Debug spatial and host took 200.125 and 183.719 s
+against 194.422 and 177.453 CPU seconds. Release host took 170.453 s.
+
+The new CLI solve runs in the parallel release workflow. Repeated searches
+on a strided million-link column risk copying the column for every node
+page. Three alternating local Python/NumPy pairs on the same in-memory
+graph measured first-link offsets and counts across all 98 pages. Searching
+per page took 303, 265 and 275 ms. Indexing once, including index construction,
+took 16, 15 and 14 ms. Every offset and count matched. This comparison
+isolates paging work and excludes startup, solving and file I/O.
+
+## WP-19 portable sparse review
+
+[Foundation run 51986078409](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51986078409)
+spanned 735 s from first job start to gate completion. Units took 107 s,
+Debug 607 s, the gate 17 s and intervening gaps 4 s. Embree (590 s) and
+Release (382 s) overlapped. Both Windows caches were warm. Three Debug
+and two Release jobs on four logical CPUs took 540.969 and 319.781 s in
+the drivers. Debug radiation led at 282.765 s. Spatial and host warnings
+tracked CPU work (253.187 and 212.922 s elapsed, 247.844 and 215.500 CPU
+seconds). Release host led at 175.188 s. The release workflow reuses the
+first build's core for the benchmark while retaining the independent rebuild.
+
+The four facets of each plate cell share the same coordinate suffix. Three
+alternating local MSVC Debug pairs (Visual Studio 2022, one process at a
+time) compared constructing the suffix once per cell with once per facet.
+All four sizes, three seeds and three refinements matched on every field
+except time and peak memory. Million-facet build times went from 29.821,
+44.744 and 31.913 s to 28.378, 28.399 and 28.108 s. A concurrent local
+build affected the second pair. Smaller sizes included slowdowns, including
+0.338 to 0.512 s at 50 subdivisions. The
+[trial run](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52006452942)
+passed both Windows builds but correctly rejected the changed fixture digest
+at timing aggregation. Restore the original fixture and keep the baseline
+unchanged. These measurements cannot predict total CI time.
+
 ## Structured inputs and heat-flow review
 
 [Foundation run 51966730282](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/51966730282)
@@ -1218,3 +1274,23 @@ Median time fell from 381.95 ms (361.32–465.88) to 130.45 ms (122.05–227.24)
 This isolates store reads and list preparation. It excludes Qt layout and
 does not establish a hosted speedup. The installed host gains a required
 editor case. Numerical workloads and the timing baseline are unchanged.
+
+### WP-19 streaming and project capacity
+
+[Foundation run 52039540908](https://github.com/BoredZigZag/freecad-space-thermal/actions/runs/52039540908)
+used cold caches and queued for 3 s. Unit tests (106 s), Debug (673 s),
+aggregation (26 s) and gaps (5 s) took 810 s. Release ran concurrently
+for 441 s. With three Debug and two Release jobs on four logical CPUs
+the drivers took 610.906 and 323.656 s. Debug radiation led at 314.547 s
+(312.875 CPU s). The earlier fixture optimization failed the frozen
+workload check and remains reverted.
+
+Keep the new GiB boundary probes in the parallel Windows candidate
+workflow so they do not extend the Debug path. Reusing a private file
+and replacing its prefix avoids writing three additional GiB of padding.
+The hosted gate opens a 1 GiB member and checks the aggregate limit
+before decompression. A separate local full run reopened 5,368,709,120
+uncompressed bytes including the manifest. The private commit check
+covers the boundary generator and workers. Memory-mapped data and
+fully populated model graphs have different memory costs. No numerical
+criteria, repetitions, timing baselines or publication checks changed.

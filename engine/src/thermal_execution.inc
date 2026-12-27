@@ -110,10 +110,11 @@ J::O transient_output(const thermal::Data& data,const J& settings,const thermal:
 }
 }
 std::string thermal::inspect_thermal_capabilities() { return dump(J(J::O{{"status",J("passed")},{"backend",capabilities_json()}})); }
-std::string thermal::inspect_transient(std::string_view input) {
+static std::string transient_json(J j) {
+  using namespace thermal;
   try {
-    auto j=Parser{input}.parse();execution_keys(j,{"thermal_input","transient"},{"checkpoint","initial_operating","environment_power_W","time_loads"});
-    auto model=thermal::load(dump(j.at("thermal_input")));auto state=initial_operating_state(model);
+    execution_keys(j,{"thermal_input","transient"},{"checkpoint","initial_operating","environment_power_W","time_loads"});
+    auto model=thermal::JsonReader::load(std::move(j.at("thermal_input")));auto state=initial_operating_state(model);
     if(j.has("initial_operating"))state=execution_state(j.at("initial_operating"));
     const auto& settings=j.at("transient");auto o=execution_options(settings);
     std::vector<PowerBinding> powers;

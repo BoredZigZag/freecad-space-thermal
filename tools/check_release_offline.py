@@ -11,7 +11,7 @@ import time
 import traceback
 
 from profile_support import ROOT, cmake_tools, revision, run
-from release_candidate import (INSTALL, NATIVE, POLICY_PATH, Scanner, digest, encoded, install_archive,
+from release_candidate import (INSTALL, NATIVE, POLICY_PATH, Scanner, digest, encoded,
                                files_in_zip, installed_matches, lifecycle, load, native_acceptance,
                                read_assets, write)
 
@@ -91,8 +91,9 @@ def compatibility(worker, logs):
     return data
 
 
-def qualify(directory, previous, archive, wheel, logs):
-    disconnected()
+def qualify(directory, previous, archive, wheel, logs, *, rehearsal=False):
+    if not rehearsal:
+        disconnected()
     manifest, assets = read_assets(directory)
     prior, prior_assets = read_assets(previous)
     if manifest["candidate"] != revision() or prior["candidate"] == manifest["candidate"]:
@@ -104,7 +105,9 @@ def qualify(directory, previous, archive, wheel, logs):
         clean = Path(temporary)
         workbench_content = files_in_zip(assets[INSTALL["workbench"]])
         prior_content = files_in_zip(prior_assets[INSTALL["workbench"]])
-        prior_worker = clean / "prior-check" / NATIVE
+        # The installation retained by lifecycle is the worker that will be restored.
+        prior_worker = clean / "engine/rollback" / NATIVE
+        prior_checks = []
 
         def check_candidate(engine_dir):
             worker = engine_dir / NATIVE
@@ -117,12 +120,15 @@ def qualify(directory, previous, archive, wheel, logs):
                 return report
 
             def check_prior_workbench(active):
-                host_acceptance(active, host, runtime, prior_worker, logs / "rollback",
-                                candidate=prior["candidate"])
+                phase = "before" if not prior_checks else "restored"
+                checked = host_acceptance(active, host, runtime, prior_worker, logs / phase,
+                                          candidate=prior["candidate"])
                 if not installed_matches(active, prior_content):
                     raise ValueError("release_workbench_rollback")
+                prior_checks.append({"phase": phase, "worker_sha256": checked["worker_sha256"],
+                                     "workbench_sha256": prior["assets"][INSTALL["workbench"]],
+                                     "status": checked["gate"]["status"]})
 
-            install_archive(prior_assets[INSTALL["engine"]], prior_worker.parent.parent)
             wb = lifecycle(assets[INSTALL["workbench"]], clean / "workbench", exercise_workbench,
                            prior=prior_assets[INSTALL["workbench"]], check_prior=check_prior_workbench)
             return native, wb, compatibility(worker, logs)
@@ -130,25 +136,30 @@ def qualify(directory, previous, archive, wheel, logs):
         native, workbench, mcp = lifecycle(assets[INSTALL["engine"]], clean / "engine", check_candidate,
                                          prior=prior_assets[INSTALL["engine"]],
                                          check_prior=lambda active: native_acceptance(active, prior["candidate"]))
-    disconnected()
-    return {"schema_version": 1, "candidate": manifest["candidate"], "assets": manifest["assets"],
+    if not rehearsal:
+        disconnected()
+    return {"schema_version": 2, "candidate": manifest["candidate"], "assets": manifest["assets"],
+            "prior_checks": prior_checks,
             "previous_candidate": prior["candidate"], "previous_assets": prior["assets"],
             "host_sha256": host_hash, "host_hdf5_wheel_sha256": wheel_hash,
             "native": native, "workbench": workbench, "mcp": mcp, "migration": "passed",
             "minimum_reader": "passed", "uninstall": "passed", "rollback": "passed",
-            "network": "no_up_adapter_before_or_after", "seconds": round(time.monotonic() - started, 3),
-            "status": "passed"}
+            "network": "unchecked" if rehearsal else "no_up_adapter_before_or_after",
+            "seconds": round(time.monotonic() - started, 3),
+            "status": "rehearsed" if rehearsal else "passed"}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rehearsal", action="store_true",
+                        help="Exercise installation on a connected machine. Never qualifies Q1.")
     for arg in ("assets", "previous", "host-archive", "host-wheel", "logs", "report"):
         parser.add_argument("--" + arg, type=Path, required=True)
     args = parser.parse_args()
     try:
         args.report.unlink(missing_ok=True)
         value = qualify(args.assets.resolve(), args.previous.resolve(), args.host_archive.resolve(),
-                        args.host_wheel.resolve(), args.logs.resolve())
+                        args.host_wheel.resolve(), args.logs.resolve(), rehearsal=args.rehearsal)
         scanner = Scanner(load(POLICY_PATH))
         scanner.scan(args.report.name, encoded(value))
         if scanner.findings:
@@ -159,7 +170,8 @@ def main():
         (args.logs / "release-offline-error.log").write_text(traceback.format_exc(), encoding="utf-8")
         print("WP-19 offline qualification failed. Diagnostics retained locally.")
         return 1
-    print("WP-19 offline qualification passed.")
+    print("WP-19 installation rehearsed. Offline qualification pending." if args.rehearsal
+          else "WP-19 offline qualification passed.")
     return 0
 
 

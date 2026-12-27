@@ -3,11 +3,12 @@
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 import uuid
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from fcst_contracts import BUNDLE, ContractError, loads
-from fcst_app.persistence import PersistenceError, encode, reject
+from fcst_contracts import BUNDLE, ContractError, loads, MAX_BYTES, MAX_MODEL_BYTES
+from fcst_app.persistence import PersistenceError, document, encode, reject
 from . import review
 from .icons import icon
 from .forms import Pages, StructuredField
@@ -196,13 +197,24 @@ class NativeJob(QtCore.QObject):
         if session.diverged or session.check_bindings(): reject('host_reconciliation_required')
         if not self.worker.is_file(): reject('worker_unavailable')
         self.model = session.store.snapshot()
-        from fcst_app.radiation_case import read_case_mission
-        mission = read_case_mission(session.store._manifest(), self.model, session.case_id,
-                                    session.read_artifact) if session.case_id else None
-        self.flag, self.input = review.request(self.model, session.options, session.case_id, session.thermal_input,
-                                               read_mesh=session.read_artifact, mission=mission)
+        self.network = session.network
+        if self.network is not None:
+            from fcst_app.sparse import FLAG
+            if self.model != self.network.model:
+                reject("stale_revision")
+            self.flag, self.input = FLAG, self.network.request(session.case_id)
+        else:
+            from fcst_app.radiation_case import read_case_mission
+            mission = read_case_mission(session.store._manifest(), self.model, session.case_id,
+                                        session.read_artifact) if session.case_id else None
+            self.flag, self.input = review.request(self.model, session.options, session.case_id, session.thermal_input,
+                                                   read_mesh=session.read_artifact, mission=mission)
+        self.json_limit = MAX_BYTES if self.flag == "--thermal-sparse-steady" else MAX_MODEL_BYTES
+        self.request_bytes = self.input if self.network is not None else document(self.input, self.json_limit)
+        if self.network is None and len(self.request_bytes) > self.json_limit:
+            reject("input_limit")
         self.worker_hash = sha256(self.worker.read_bytes()).hexdigest()
-        self.id = str(uuid.uuid4()); self.state = 'queued'; self.output = bytearray(); self.error_bytes = 0
+        self.id = str(uuid.uuid4()); self.state = 'queued'; self.output = SpooledTemporaryFile(max_size=8 << 20); self.error_bytes = 0
         session.store.db.execute('CREATE TABLE IF NOT EXISTS host_runs (id TEXT PRIMARY KEY, state TEXT NOT NULL, revision INTEGER NOT NULL, worker_sha256 TEXT NOT NULL)')
         # An abandoned operational run can never publish after restart.
         session.store.db.execute("UPDATE host_runs SET state='interrupted' WHERE state IN ('queued','running')")
@@ -214,6 +226,8 @@ class NativeJob(QtCore.QObject):
         env.insert('PATH',str(self.worker.parent)); env.insert('OMP_NUM_THREADS','1')
         self.process.setProcessEnvironment(env)
         self.process.setWorkingDirectory(str(session.workspace))
+        self.sent = 0
+        self.process.bytesWritten.connect(self.pump)
         self.process.started.connect(self.started)
         self.process.readyReadStandardOutput.connect(self.read_output)
         self.process.readyReadStandardError.connect(self.read_error)
@@ -225,6 +239,8 @@ class NativeJob(QtCore.QObject):
 
     def update(self, state):
         self.state = state
+        if state not in ('queued','running'):
+            self.output.close()
         if not self.session.closed:
             self.session.store.db.execute('UPDATE host_runs SET state=? WHERE id=?',(state,self.id))
         self.changed.emit(state)
@@ -237,11 +253,30 @@ class NativeJob(QtCore.QObject):
         if self.state != 'queued': return
         self.update('running')
         if self.state != 'running': return
-        self.process.write(encode(self.input)); self.process.closeWriteChannel()
+        self.pump()
+
+    def pump(self, *_):
+        if self.state != 'running' or self.sent >= len(self.request_bytes):
+            return
+        while self.process.bytesToWrite() < 262144 and self.sent < len(self.request_bytes):
+            size = self.process.write(self.request_bytes[self.sent:self.sent+65536])
+            if size <= 0:
+                self.stop("failed")
+                return
+            self.sent += size
+        if self.sent == len(self.request_bytes):
+            self.process.closeWriteChannel()
 
     def read_output(self):
-        self.output.extend(bytes(self.process.readAllStandardOutput()))
-        if len(self.output)>1048576: self.stop('output_limit')
+        if self.output.closed: return
+        while self.process.bytesAvailable():
+            block = bytes(self.process.read(65536))
+            if not block:
+                break
+            if self.output.tell()+len(block)>self.json_limit:
+                self.stop('output_limit')
+                return
+            self.output.write(block)
 
     def read_error(self):
         self.error_bytes += len(bytes(self.process.readAllStandardError()))
@@ -256,10 +291,16 @@ class NativeJob(QtCore.QObject):
         if code != 0 or self.error_bytes:
             self.update('failed'); return
         try:
+            self.output.seek(0)
             if sha256(self.worker.read_bytes()).hexdigest()!=self.worker_hash:reject('worker_changed')
-            value = loads(bytes(self.output))
-            result_id = review.attach_result(self.session.store,value,self.model,self.input,self.worker_hash)
-            self.session.load_result(result_id)
+            if self.network is not None:
+                if self.session.network is not self.network or self.session.diverged:
+                    reject("stale_result")
+                self.network.attach(self.session.store, self.output.read(self.json_limit), self.worker_hash)
+            else:
+                value = loads(self.output, max_bytes=self.json_limit)
+                result_id = review.attach_result(self.session.store,value,self.model,self.input,self.worker_hash)
+                self.session.load_result(result_id)
             self.update('succeeded')
         except (ValueError,OSError):
             self.update('rejected')
@@ -458,7 +499,7 @@ class ReviewPanel(QtWidgets.QDockWidget):
         self.case_table.blockSignals(True)
         model = self.session.store.snapshot()
         self.windows['Cases'].setWindowTitle('Case manager  ·  Revision '+str(int(model['revision'])))
-        cases = [('Network',self.session.options['mode'],None)]
+        cases = [] if self.session.network else [('Network',self.session.options['mode'],None)]
         if self.selected not in self.session.objects: self.selected = None
         expanded = {self.tree.topLevelItem(i).text(0):self.tree.topLevelItem(i).isExpanded()
                     for i in range(self.tree.topLevelItemCount())}
@@ -511,6 +552,12 @@ class ReviewPanel(QtWidgets.QDockWidget):
             self.history.points=[]; self.history.update(); self.budget.clear()
             self.sample_label.setText('Time')
             self.legend.setText('Temperature / no current data'); self.time.setEnabled(False)
+            network = self.session.network
+            if network:
+                t = network.temperatures
+                detail = 'Ready to solve' if t is None else f'{t.min():.6g} – {t.max():.6g} K'
+                self.status.setText(f'{network.nodes:,} nodes • {network.links:,} links • {detail}')
+                self.legend.setText(detail + ' • Double-click Steady network to inspect nodes and links')
         elif self.session.result is not None:
             self.time.setEnabled(True); self.time.setMaximum(len(self.session.result['samples'])-1); self.render()
         else:
@@ -554,6 +601,9 @@ class ReviewPanel(QtWidgets.QDockWidget):
     def edit_selected(self):
         if editing():
             return
+        if self.session.network and self.selected == str(self.session.network.namespace):
+            from .network_editor import NetworkEditor
+            return present(NetworkEditor(self.session), 'Edit')
         if self.selected in self.session.subdivisions:
             from .subdivision import open_dialog
             return open_dialog()

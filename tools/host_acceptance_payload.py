@@ -481,6 +481,41 @@ def main():
     Gui.activeDocument().activeView().saveImage(str(folder/'network.png'),900,650,'Current')
     passed('HOST-RENDER')
     session.close(); App.closeDocument(session.doc.Name)
+    if os.environ['FCST_TEST_SPARSE'] == '1':
+        from fcst_app import sparse
+        import numpy as np
+        nodes = np.zeros((22000, 6))
+        nodes[:, 4], nodes[:, 5] = 1, 300
+        nodes[1, 4] = 0
+        package = sparse.create(nodes, [[0, 1, 2]])
+        path = folder/'sparse.fcst'
+        path.write_bytes(package.zip_bytes())
+        session = Session.open(path, folder/'sparse-open')
+        assert len(session.network.raw) > 1048576 and len(session.objects) == 4
+        panel = workbench.show(session)
+        panel.worker = os.environ['FCST_HOST_WORKER']
+        panel.select_entity(str(session.network.namespace))
+        editor = panel.edit_selected()
+        editor.index.setValue(1)
+        editor.value.setText('5')
+        editor.commit()
+        assert session.network.rows[1, 3] == 5 and session.network.revision == 1
+        panel.solve()
+        wait(lambda:session.job.state not in ('queued','running'))
+        assert session.job.state == 'succeeded'
+        assert np.allclose(session.network.temperatures[:2], [305, 307.5], rtol=0, atol=1e-8)
+        session.save(folder/'sparse.FCStd',folder/'sparse-solved.fcst')
+        session.close()
+        App.closeDocument(session.doc.Name)
+        session = Session.open(folder/'sparse-solved.fcst',folder/'sparse-reopened')
+        assert abs(session.network.page('nodes',1,1)['columns']['temperature_K'][0]-307.5) < 1e-8
+        session.edit_network(1, 'conductance_W_K', 0, 4)
+        assert session.network.temperatures is None
+        session.undo()
+        assert session.network.edges['g'][0] == 2
+        session.close()
+        App.closeDocument(session.doc.Name)
+        passed('HOST-SPARSE-STEADY')
     mark('p0_integration')
     sys.path.append(str(Path(os.environ['FCST_HOST_ROOT'])/'tools'))
     from p0_host_payload import check as check_p0

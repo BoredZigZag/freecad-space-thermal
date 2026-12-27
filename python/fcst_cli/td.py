@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 import json
 from pathlib import Path
+from fcst_contracts import MAX_MODEL_BYTES, loads_model
 from fcst_exchange.sinda import SindaAdapter,SindaUnits
 
 
@@ -118,10 +119,10 @@ def parsers(commands):
         if name=='sinda-result':parser.add_argument('result');parser.add_argument('time',type=float)
 
 
-def _read_material_source(path):
+def _read_material_source(path, *, model=False):
     from fcst_exchange.core import Limits, reject
 
-    limit = Limits().file_bytes
+    limit = MAX_MODEL_BYTES if model else Limits().file_bytes
     with path.open('rb') as stream:
         content = stream.read(limit + 1)
     if len(content) > limit:
@@ -156,10 +157,10 @@ def _write_new_output(output, raw):
 
 def _write_material_input(operation, result, output):
     from fcst_app.persistence import encode
-    from fcst_exchange.core import Limits, reject
+    from fcst_exchange.core import reject
 
     raw = encode(result)
-    if len(raw) > Limits().file_bytes:
+    if len(raw) > MAX_MODEL_BYTES:
         reject('td_material_input_limit')
     _write_new_output(output, raw)
     return {'operation': operation, 'status': 'prepared', 'material_laws': len(result['material_laws']),
@@ -169,10 +170,10 @@ def _write_material_input(operation, result, output):
 
 def _write_transient_request(args, request):
     from fcst_app.persistence import encode
-    from fcst_exchange.core import Limits, reject
+    from fcst_exchange.core import reject
 
     raw = encode(request)
-    if len(raw) > Limits().file_bytes:
+    if len(raw) > MAX_MODEL_BYTES:
         reject('time_load_input_limit')
     _write_new_output(args.output, raw)
     return {'operation': args.command, 'status': 'prepared', 'time_loads': len(request['time_loads']),
@@ -237,9 +238,10 @@ def execute(args):
         from fcst_exchange.td_material_input import prepare_material_input
         from fcst_exchange.vendor_paths import checked_path
 
-        source, model, bindings = (_read_material_source(checked_path(args.root, name))
-                                   for name in (args.entry, args.model, args.bindings))
-        result = prepare_material_input(source, loads(model), loads(bindings))
+        source = _read_material_source(checked_path(args.root, args.entry))
+        model = _read_material_source(checked_path(args.root, args.model), model=True)
+        bindings = _read_material_source(checked_path(args.root, args.bindings))
+        result = prepare_material_input(source, loads_model(model), loads(bindings))
         return _write_material_input(args.command, result, args.output)
     if args.command in {'td-read-property-laws','td-write-property-laws'}:
         from fcst_exchange.td_property_laws import read_laws,export_laws
@@ -378,7 +380,7 @@ def execute(args):
             from fcst_exchange.source_package import export_td_package
             return export_td_package(recover_package(args.project),runtime,args.destination,args.work)
         if args.command in {'td-export-geometry', 'td-prepare-spatial'}:
-            from fcst_exchange.core import Limits, reject
+            from fcst_exchange.core import reject
             from fcst_exchange.independent_td import source_edit_handle
 
             if args.output.resolve().is_relative_to(Path(args.root).resolve()):
@@ -407,7 +409,7 @@ def execute(args):
                     face_load_handle=source_edit_handle(args.face_load) if args.face_load is not None else None,
                     power_unit=args.power_unit, **options)
                 raw = encode(result)
-                if len(raw) > Limits().file_bytes:
+                if len(raw) > MAX_MODEL_BYTES:
                     reject('td_spatial_input_limit')
                 status = 'prepared'
             _write_new_output(args.output, raw)

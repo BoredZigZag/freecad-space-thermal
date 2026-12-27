@@ -11,8 +11,8 @@ import math
 import struct
 import uuid
 
-from fcst_contracts import canonical, loads, normalize, read, validate
-from .persistence import encode
+from fcst_contracts import canonical, loads, loads_model, normalize, read, validate
+from .persistence import document, encode
 
 NAMESPACE = uuid.UUID('59071510-6575-494d-b698-3c7dd7dc28de')
 
@@ -21,7 +21,7 @@ def read_input(value):
     """Validate the packaged closed v2 schema and canonical model without executing code."""
     from importlib.resources import files
     schema=loads(files('fcst_contracts').joinpath('thermal-input-v2.json').read_bytes())
-    value=loads(encode(value))
+    value=loads_model(document(value))
     validate(schema,value)
     value=normalize(value)
     value['model']=read('model',value['model'])

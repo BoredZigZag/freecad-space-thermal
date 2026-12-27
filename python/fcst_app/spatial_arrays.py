@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Closed HDF5 v2 spatial envelope; validate budgets before reading datasets."""
 import io
+from .bulk import MEMBER_LIMIT, Mapped
 from hashlib import sha256
 from fcst_contracts import read, loads, canonical
 from .persistence import encode, reject
@@ -28,7 +29,7 @@ def datasets(value):
     return result
 
 
-def write_spatial(value, max_bytes=64*1024*1024):
+def write_spatial(value, max_bytes=MEMBER_LIMIT):
     value = read("spatial", loads(encode(value)))
     h5py, np = libraries()
     output = io.BytesIO()
@@ -41,12 +42,12 @@ def write_spatial(value, max_bytes=64*1024*1024):
     return raw
 
 
-def read_spatial(raw, max_bytes=64*1024*1024):
+def read_spatial(raw, max_bytes=MEMBER_LIMIT):
     if len(raw) > max_bytes:
         reject("hdf5_limit")
     h5py, np = libraries()
     try:
-        with h5py.File(io.BytesIO(raw), "r") as file:
+        with h5py.File(raw if isinstance(raw, Mapped) else io.BytesIO(raw), "r") as file:
             if set(file.attrs) != {"contract_version", "artifact_role", "semantic_hash"}:
                 reject("hdf5_contract")
             if any(file.attrs.get_id(k).shape != () or file.attrs.get_id(k).dtype.kind != "S" or file.attrs.get_id(k).dtype.itemsize > 128 for k in file.attrs):

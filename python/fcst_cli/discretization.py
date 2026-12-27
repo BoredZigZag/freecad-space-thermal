@@ -4,9 +4,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
-from fcst_contracts import loads
+from fcst_contracts import MAX_MODEL_BYTES, loads, loads_model
 from fcst_app.discretization import plate, brick, fd_rod, read_input
-from fcst_app.persistence import encode, reject, PersistenceError
+from fcst_app.persistence import document, encode, read_bounded, reject, PersistenceError
 
 
 def parsers(commands):
@@ -42,12 +42,13 @@ def _execute(args):
         import uuid
         from fcst_app import assembly
         from fcst_app.discretization import assignment_payload
-        from fcst_app.persistence import Package,read_bounded
+        from fcst_app.persistence import Package
         from fcst_app.store import ProjectStore
         from fcst_host.review import new_model
         doc=loads(read_bounded(args.recipe,131072))
         if args.fem:
-            value=read_input(loads(read_bounded(args.fem,1048576)))
+            with args.fem.open("rb") as stream:
+                value=read_input(loads_model(stream))
             ref=assembly.mesh_ref(value['model'])
             package=Package.create(value['model'],[(str(uuid.uuid4()),'conduction_input',
                                   ref['path'],assignment_payload(value),[])])
@@ -65,7 +66,7 @@ def _execute(args):
     if args.command.startswith('subdivision-'):
         from fcst_app import subdivision
         from fcst_app.store import ProjectStore
-        from fcst_app.persistence import Package, read_bounded
+        from fcst_app.persistence import Package
         from fcst_host.review import new_model
         r = loads(read_bounded(args.recipe, 16384))
         package = Package.open(args.project) if args.project else Package.create(new_model())
@@ -89,8 +90,8 @@ def _execute(args):
         else:
             if args.topology:reject('unsupported_element')
             value=fd_rod(args.nx)
-        raw=encode(value)
-        if len(raw)>1048576:reject('spatial_input_limit')
+        raw=document(value)
+        if len(raw)>MAX_MODEL_BYTES:reject('spatial_input_limit')
         with args.output.open('xb') as stream:stream.write(raw)
         return dict(status='prepared',contract_version=value['contract_version'])
     if args.input.suffix.lower()=='.fcst':
@@ -101,8 +102,9 @@ def _execute(args):
         if not any(map(is_grid,package.model['entities'])):reject('subdivision_recipe')
         value=assembly.thermal_input(package.model,package.files.__getitem__)
     else:
-        if args.input.stat().st_size>1048576:reject('spatial_input_limit')
-        value=loads(args.input.read_bytes())
+        if args.input.stat().st_size>MAX_MODEL_BYTES:reject('spatial_input_limit')
+        with args.input.open("rb") as stream:
+            value=loads_model(stream)
     if value.get('contract_version')=='2.0.0':value=read_input(value)
     from fcst_host.review import request,DEFAULT_SETTINGS
     options={**DEFAULT_SETTINGS,'mode':args.mode,'end':args.end,'samples':args.samples}
@@ -113,12 +115,15 @@ def _execute(args):
         else:request_value['thermal_input']=value
     worker=args.worker.resolve();env={k:v for k,v in os.environ.items() if k.upper() not in {'PYTHONPATH','PYTHONHOME','FREECAD_LIB','SINDAPATH','ESATAN'}}
     env['PATH']=str(worker.parent)
-    try:result=subprocess.run([str(worker),flag],input=encode(request_value),capture_output=True,timeout=120,env=env)
+    from .solve import execute_document
+    raw = document(request_value)
+    if len(raw)>MAX_MODEL_BYTES:reject('spatial_input_limit')
+    try:result=execute_document(worker,flag,raw,env,MAX_MODEL_BYTES)
     except subprocess.TimeoutExpired:reject('spatial_execution_timeout')
-    if len(result.stdout)>16*1024*1024 or result.stderr:reject('spatial_execution_protocol')
-    output=loads(result.stdout)
+    if len(result.stdout)>MAX_MODEL_BYTES or result.stderr:reject('spatial_execution_protocol')
+    output=loads_model(result.stdout)
     if result.returncode!=(0 if output.get('status')=='passed' else 1):reject('spatial_execution_protocol')
-    with args.output.open('xb') as stream:stream.write(encode(output))
+    with args.output.open('xb') as stream:stream.write(document(output))
     return dict(status=output['status'],execution_mode='fcst_native')
 
 

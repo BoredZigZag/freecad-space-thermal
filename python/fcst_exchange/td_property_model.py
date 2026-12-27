@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
-from fcst_contracts import BUNDLE,ContractError,loads,read,validate
+from fcst_contracts import loads_model, BUNDLE,ContractError,loads,read,validate
 from fcst_app.persistence import encode
 from .core import reject,target_id
 from .td_properties import parse_properties,MATERIAL,OPTICS,MATERIAL_FLAGS,MATERIAL_TABLES,OPTICAL_FLAGS,OPTICAL_TABLES,TABLE_FIELDS
@@ -90,7 +90,7 @@ def import_document(raw,kind,temperature_range=None,*,names=None,material_frame=
            'assumptions':['Stored SI thermophysical values; caller-declared material validity and orthotropic frame; explicitly selected constant entries' if names else 'Stored SI thermophysical values; caller-declared material validity and orthotropic frame; all entries reconstructed'],
            'limitations':['Variable/composite or spectral semantics and full TD qualification are outside this profile'],
            'audit':{'timestamp':'source-import'},'gui':{'selection':[]}}
-    try:model=read('model',loads(encode(model)))
+    try:model=read('model',loads_model(encode(model)))
     except ContractError:reject('td_property_model_contract')
     return model,{'profile':'td-property-document/1','kind':kind,'selected_entries':len(selected),
                   'retained_unselected_entries':len(document.entries)-len(selected),'vendor_runtime_required':False,'qualified':False}
@@ -131,7 +131,7 @@ def dependency_catalog(snapshot,files,*,inventory=None):
 
 
 def _property_model(model):
-    try:model=read('model',loads(encode(deepcopy(model))))
+    try:model=read('model',loads_model(encode(deepcopy(model))))
     except (ContractError,TypeError,ValueError):reject('td_property_model_contract')
     if model['mappings'] or model['attachments'] or not model['entities']:reject('td_property_model_scope')
     for entity in model['entities']:
@@ -178,7 +178,7 @@ def render_library(model):
 def read_library_files(files):
     """Reconstruct the library and verify canonical companions, never trust them."""
     try:
-        canonical=_property_model(loads(files['canonical.json']));meta=loads(files['property-map.json'])
+        canonical=_property_model(loads_model(files['canonical.json']));meta=loads(files['property-map.json'])
         if set(meta)!={'profile','canonical_sha256','files','identities'} or meta['profile']!='td-property-library/1':reject('td_property_library_metadata')
         if sha256(encode(canonical)).hexdigest()!=meta['canonical_sha256']:reject('td_property_library_binding')
         if set(files)!={'canonical.json','property-map.json',*meta['files']}:reject('td_property_library_closure')

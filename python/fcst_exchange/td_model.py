@@ -8,7 +8,7 @@ from the DWG signature, file extension or an annotation companion.
 """
 from dataclasses import dataclass,field
 from hashlib import sha256
-from fcst_contracts import ContractError,loads,read
+from fcst_contracts import ContractError,loads_model,read
 from fcst_app.persistence import encode
 from .core import ExchangeError,reject,target_id
 from .sinda import SindaUnits
@@ -46,7 +46,7 @@ class Conversion:
     diagnostics:tuple
 
     @property
-    def model(self):return loads(self.model_bytes) if self.model_bytes is not None else None
+    def model(self):return loads_model(self.model_bytes) if self.model_bytes is not None else None
 
     @property
     def report(self):
@@ -188,7 +188,7 @@ def _convert_network(snapshot,units,source_revision,closure_holds=(),*,material_
            'limitations':['Full TD/source-version, owned-engine and paired ESATAN qualification pending'],
            'audit':{'timestamp':'source-import'},'gui':{'selection':[]}}
     if not diagnostics:
-        try:model=read('model',loads(encode(model)))
+        try:model=read('model',loads_model(encode(model)))
         except ContractError:diagnostics.append({'code':'td_native_model_contract'})
     return Conversion(encode(model) if not diagnostics else None,tuple(identities),tuple(diagnostics))
 
@@ -229,7 +229,7 @@ def restore_annotations(conversion,canonical,receipt):
         source=deepcopy(conversion.model['source_maps'][0])
         for entry in source['entries']:entry['entity_id']=inverse[entry['entity_id']]
         model['source_maps']=[s for s in model['source_maps'] if s['id']!=source['id']]+[source]
-        model=read('model',loads(encode(model)))
+        model=read('model',loads_model(encode(model)))
         identities=tuple({**r,'entity_id':inverse[r['entity_id']]} for r in conversion.identities)
         return Conversion(encode(model),identities,())
     except (ExchangeError,ContractError,KeyError,TypeError,ValueError):

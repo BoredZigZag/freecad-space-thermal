@@ -29,9 +29,9 @@ template<std::size_t N> std::array<double,N> environment_vector(const J& value) 
   for(std::size_t i=0;i<N;++i)result[i]=value.arr()[i].num();
   return result;
 }
-std::string inspect_environment(const J& value,const std::vector<radiation::Facet>& facets,
+std::string inspect_environment(J& value,const std::vector<radiation::Facet>& facets,
                                 const std::vector<std::string>& excluded,const radiation::Sampling& sampling) {
-  auto model=thermal::load(dump(value.at("thermal_input")));
+  auto model=thermal::JsonReader::load(std::move(value.at("thermal_input")));
   const auto& data=model.data();
   std::vector<radiation::Facet> active;
   for(const auto& f:facets)if(std::find(excluded.begin(),excluded.end(),f.id)==excluded.end())active.push_back(f);
@@ -110,10 +110,9 @@ std::string inspect_environment(const J& value,const std::vector<radiation::Face
   return dump(J(out));
 }
 } // namespace
-static std::string inspect_radiation(std::string_view input,bool steady,bool moving) {
+static std::string inspect_radiation(Parser input,bool steady,bool moving) {
   try {
-    if(input.size()>1048576) fail("input_limit");
-    auto value=Parser{input}.parse();
+    auto [value,digest]=solver_request(input);
     auto fields=[](const J& object,std::initializer_list<std::string_view> allowed) {
       if(!object.isobj()) fail("schema");
       for(const auto& [key,v]:object.obj()) { (void)v; if(std::find(allowed.begin(),allowed.end(),key)==allowed.end()) fail("schema"); }
@@ -166,14 +165,14 @@ static std::string inspect_radiation(std::string_view input,bool steady,bool mov
     if(value.has("temperatures_K")) for(const auto& t:array(value.at("temperatures_K"))) temperatures.push_back(number(t));
     J::O out{{"status",J("passed")},{"execution_mode",J("fcst_native")},{"schema_version",J(1.0)},
       {"source_revision",J(thermal::thermal_backend_capabilities().source_revision)},
-      {"input_sha256",J(thermal::thermal_digest(input))},
+      {"input_sha256",J(digest)},
       {"estimator",J("area-uniform cosine-hemisphere Bernoulli hit fraction")},
       {"stream_version",J("splitmix64-fnv1a-surface-side-v1")},
       {"confidence_method",J("pointwise two-sided Wilson 95 percent; ensemble qualification uses Bonferroni")},
       {"seed",J(static_cast<double>(sampling.seed))},{"samples_per_patch",J(static_cast<double>(sampling.samples))}};
     if(steady) {
       if(!value.has("thermal_input") || value.has("temperatures_K")) fail("schema");
-      auto model=thermal::load(dump(value.at("thermal_input"))); const auto& d=model.data();
+      auto model=thermal::JsonReader::load(std::move(value.at("thermal_input"))); const auto& d=model.data();
       validate_radiation_mapping(d,mesh.facets());
       if(!options.solar_incident.empty()) fail("radiation_mapping");
       if(d.case_id) fail("radiation_case_not_supported");
@@ -227,13 +226,13 @@ static std::string inspect_radiation(std::string_view input,bool steady,bool mov
     catch(...) { return "{\"status\":\"failed\",\"code\":\"radiation_schema\"}"; }
 }
 
-std::string radiation::inspect(std::string_view input,bool steady) { return inspect_radiation(input,steady,false); }
-std::string environment::inspect(std::string_view input) { return inspect_radiation(input,false,true); }
+std::string radiation::inspect(std::string_view input,bool steady) { return inspect_radiation(Parser{input},steady,false); }
+std::string environment::inspect(std::string_view input) { return inspect_radiation(Parser{input},false,true); }
 
-std::string radiation::inspect_beam(std::string_view input) {
+namespace radiation {
+static std::string inspect_beam_json(Parser input) {
   try {
-    if (input.size()>1048576) fail("input_limit");
-    const auto value=Parser{input}.parse();
+    const auto [value,digest]=solver_request(input);
     execution_keys(value,{"schema_version","wavelengths_nm","band","ray","power_W","maximum_interactions","facets"});
     if (execution_count(value.at("schema_version"))!=1) fail("version");
     const auto& ray=value.at("ray");
@@ -273,9 +272,11 @@ std::string radiation::inspect_beam(std::string_view input) {
     return dump(J(J::O{{"status",J(balance.unresolved>0?"incomplete":"passed")},{"schema_version",J(1.0)},
       {"execution_mode",J("fcst_native")},{"method",J("deterministic spectral beam splitting")},
       {"source_revision",J(thermal::thermal_backend_capabilities().source_revision)},
-      {"input_sha256",J(thermal::thermal_digest(input))},{"absorbed",J(absorbed)},
+      {"input_sha256",J(digest)},{"absorbed",J(absorbed)},
       {"escaped_W",J(balance.escaped)},{"blocked_W",J(balance.blocked)},{"unresolved_W",J(balance.unresolved)}}));
   } catch (const thermal::Error& e) { return dump(J(J::O{{"status",J("failed")},{"code",J(e.code)}})); }
     catch (const Error& e) { return dump(J(J::O{{"status",J("failed")},{"code",J(e.code)}})); }
     catch (...) { return "{\"status\":\"failed\",\"code\":\"beam_schema\"}"; }
 }
+std::string inspect_beam(std::string_view input) { return inspect_beam_json(Parser{input}); }
+} // namespace radiation

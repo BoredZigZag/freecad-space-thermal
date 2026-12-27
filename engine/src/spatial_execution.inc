@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-std::string spatial::inspect(std::string_view input) {
+static std::string spatial_json(J j) {
+  using namespace spatial;
   try {
-    auto j=Parser{input}.parse();execution_keys(j,{"thermal_input","temperature_K"});
-    auto model=thermal::load(dump(j.at("thermal_input")));const auto& d=model.data();
+    execution_keys(j,{"thermal_input","temperature_K"});
+    auto model=thermal::JsonReader::load(std::move(j.at("thermal_input")));const auto& d=model.data();
     if(!d.spatial)fail("spatial_required");
     auto t=execution_numbers(j.at("temperature_K"));if(t.size()!=d.nodes.size())fail("dimension");
     thermal::Assembly assembly(model);auto x=assembly.initial_temperature();
